@@ -107,7 +107,8 @@ export class PlasticContentProvider implements vscode.TextDocumentContentProvide
 
 		try {
 			const content = await fetchFileContent(parsed.revisionGuid);
-			const text = content ? new TextDecoder('utf-8').decode(content) : '';
+			if (!content) return '';
+			const text = new TextDecoder('utf-8').decode(content);
 			this.cache.set(cacheKey, text);
 			return text;
 		} catch (err) {

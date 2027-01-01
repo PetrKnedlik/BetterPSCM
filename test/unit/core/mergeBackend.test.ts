@@ -347,8 +347,10 @@ describe('CliBackend.executeMerge', () => {
 					return { stdout: MERGE_STDOUT, stderr: '', exitCode: 0 };
 				}
 				if (argv[0] === 'wi') {
-					const cs = updateRan ? 42 : 40;
-					return { stdout: `CS ${cs} br:/main/feat\n`, stderr: '', exitCode: 0 };
+					return { stdout: 'CS 40 br:/main/feat\n', stderr: '', exitCode: 0 };
+				}
+				if (argv[0] === 'status') {
+					return { stdout: `STATUS ${updateRan ? 42 : 40} Repo org\n`, stderr: '', exitCode: 0 };
 				}
 				if (argv[0] === 'find' && argv[1] === 'changeset') {
 					return { stdout: '/main/feat\n', stderr: '', exitCode: 0 };
@@ -379,6 +381,9 @@ describe('CliBackend.executeMerge', () => {
 				}
 				if (argv[0] === 'wi') {
 					return { stdout: 'CS 40 br:/main/feat\n', stderr: '', exitCode: 0 };
+				}
+				if (argv[0] === 'status') {
+					return { stdout: 'STATUS 40 Repo org\n', stderr: '', exitCode: 0 };
 				}
 				if (argv[0] === 'find' && argv[1] === 'changeset') {
 					return { stdout: '/main/feat\n', stderr: '', exitCode: 0 };

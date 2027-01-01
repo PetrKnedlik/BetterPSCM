@@ -31,6 +31,22 @@ describe('cm arguments (integration)', () => {
 		return path;
 	}
 
+	it('shows the checked-in version as the base of a file restored from a shelf', async () => {
+		const path = await commit('other.txt');
+		await fx.rawCm(['checkout', path]);
+		fx.writeScratch('other.txt', 'two\n');
+		const shelved = await fx.rawCm(['shelveset', 'create', '-c=test', path]);
+		const shelf = shelved.stdout.match(/sh:\d+/)?.[0];
+		expect(shelf, shelved.stdout + shelved.stderr).toBeDefined();
+		await fx.backend.undoCheckout([path]);
+		const applied = await fx.rawCm(['shelveset', 'apply', shelf!]);
+		await fx.rawCm(['shelveset', 'delete', shelf!]);
+
+		expect(readFileSync(join(fx.workspaceRoot, path), 'utf8'), applied.stdout + applied.stderr).toBe('two\n');
+		const base = await fx.backend.getFileContent(`serverpath:/${path}`);
+		expect(base && Buffer.from(base).toString('utf8')).toBe('one\n');
+	});
+
 	it.each([
 		['line break', 'first line\nsecond line'],
 		['percent', 'fix 100%PATH% ok'],

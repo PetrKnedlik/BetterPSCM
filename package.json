@@ -530,27 +530,32 @@
         {
           "id": "bpscm.branchesView",
           "name": "Branches",
+          "icon": "$(git-branch)",
           "when": "bpscm.isActive"
         },
         {
           "id": "bpscm.pendingMergeView",
           "name": "Pending Merge",
+          "icon": "$(git-merge)",
           "when": "bpscm.isActive && bpscm.pendingMergeActive"
         },
         {
           "id": "bpscm.historyGraphView",
           "type": "webview",
           "name": "Graph",
+          "icon": "$(git-commit)",
           "when": "bpscm.isActive"
         },
         {
           "id": "bpscm.codeReviewsView",
           "name": "Code Reviews",
+          "icon": "$(git-pull-request)",
           "when": "bpscm.isActive"
         },
         {
           "id": "bpscm.reviewCommentsView",
           "name": "Review Comments",
+          "icon": "$(comment-discussion)",
           "when": "bpscm.isActive && bpscm.reviewActive"
         }
       ]

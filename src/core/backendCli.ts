@@ -293,15 +293,15 @@ export class CliBackend implements PlasticBackend {
 
 	/**
 	 * Resolve the workspace's current changeset id (HEAD). Returns undefined
-	 * when `cm wi` doesn't expose one — e.g. fresh workspace, transient cm
-	 * failure. B3 (0.5.3) — created so `bpscm.createLabel` can default the
+	 * when `cm status` doesn't expose one — e.g. fresh workspace, transient cm
+	 * failure. `cm wi` is no use here: on a branch it prints only `BR <branch>`. B3 (0.5.3) — created so `bpscm.createLabel` can default the
 	 * "leave empty for latest" path to a real cs:N instead of cs:0.
 	 */
 	async getCurrentChangesetId(): Promise<number | undefined> {
 		try {
-			const wiResult = await this._execCm(['wi', '--machinereadable']);
-			if (wiResult.exitCode !== 0) return undefined;
-			const m = wiResult.stdout.match(/^CS\s+(\d+)/);
+			const result = await this._execCm(['status', '--header', '--machinereadable']);
+			if (result.exitCode !== 0) return undefined;
+			const m = result.stdout.match(/^STATUS\s+(\d+)/);
 			if (!m) return undefined;
 			const id = parseInt(m[1], 10);
 			return Number.isFinite(id) && id > 0 ? id : undefined;
@@ -373,7 +373,7 @@ export class CliBackend implements PlasticBackend {
 			if (head !== undefined) {
 				log(`[getFileContent] bare serverpath → resolving HEAD cs:${head} for ${relativePath}`);
 				const fromHead = await this.catAtChangeset('/' + relativePath, String(head));
-				if (fromHead && fromHead.length > 0) return fromHead;
+				if (fromHead) return fromHead;
 				log(`[getFileContent] HEAD-based fetch returned empty, falling back to bare cm cat`);
 			}
 			// Last-resort fallback — bare path. Works for files whose base
@@ -388,26 +388,15 @@ export class CliBackend implements PlasticBackend {
 
 	/**
 	 * Fetch a file's bytes at a specific changeset, trying multiple cm forms
-	 * in priority order. Plastic's "stable" path is `revid:N` resolved via
-	 * `cm find revision` — but that query is sensitive to the exact item-path
-	 * format the repo uses, and silently returns no rows when off. The
-	 * direct `cm cat serverpath:/path#cs:N` form works on some cm versions
-	 * but not all. Trying them in order gives us the best of both.
+	 * in priority order. `cm cat serverpath:/path#cs:N` is exact but doesn't
+	 * work on every cm version. The fallback resolves `revid:N` via
+	 * `cm find revision`, which ignores branches and can pick a revision that
+	 * isn't in this changeset's history.
 	 *
 	 * Returns the byte content or undefined when every strategy failed.
 	 */
 	private async catAtChangeset(serverPath: string, csId: string): Promise<Uint8Array | undefined> {
-		// Strategy 1 — resolve revid via cm find revision, cat revid:N. Most
-		// portable when the path-match succeeds; rejects with empty stdout
-		// when it doesn't.
-		const revId = await this.resolveRevisionId(serverPath, csId);
-		if (revId) {
-			log(`[catAtChangeset] revid:${revId} (cs=${csId}, path=${serverPath})`);
-			const bytes = await this.catRevision(`revid:${revId}`, serverPath);
-			if (bytes && bytes.length > 0) return bytes;
-		}
-
-		// Strategy 2 — direct revspec. cm cat accepts
+		// Strategy 1 — direct revspec. cm cat accepts
 		// `serverpath:/path#cs:N`; the leading-slash form is what the
 		// graph view sends us. Try both with and without to survive
 		// canonicalisation drift between Plastic versions.
@@ -419,6 +408,14 @@ export class CliBackend implements PlasticBackend {
 		for (const rs of revSpecs) {
 			log(`[catAtChangeset] direct revspec: ${rs}`);
 			const bytes = await this.catRevision(rs, serverPath);
+			if (bytes) return bytes;
+		}
+
+		// Strategy 2 — resolve revid via cm find revision, cat revid:N.
+		const revId = await this.resolveRevisionId(serverPath, csId);
+		if (revId) {
+			log(`[catAtChangeset] revid:${revId} (cs=${csId}, path=${serverPath})`);
+			const bytes = await this.catRevision(`revid:${revId}`, serverPath);
 			if (bytes && bytes.length > 0) return bytes;
 		}
 
@@ -1289,7 +1286,7 @@ export class CliBackend implements PlasticBackend {
 		if (head !== undefined) {
 			const serverPath = path.startsWith('/') ? path : '/' + path;
 			const fromHead = await this.catAtChangeset(serverPath, String(head));
-			if (fromHead && fromHead.length > 0) return Buffer.from(fromHead);
+			if (fromHead) return Buffer.from(fromHead);
 		}
 		const bytes = await this.catRevision(path, path);
 		return bytes ? Buffer.from(bytes) : null;

@@ -261,20 +261,20 @@ describe('CliBackend', () => {
 	// the silently-wrong cs:0 default that bpscm.createLabel previously fell
 	// back to. Used by the VS Code label command to pre-fill its input.
 	describe('getCurrentChangesetId', () => {
-		it('extracts the CS N prefix from cm wi --machinereadable output', async () => {
+		it('reads the changeset from the cm status header', async () => {
 			mockExecCm.mockResolvedValue({
-				stdout: 'CS 42 cs:42@rep:Repo@org',
+				stdout: 'STATUS 42 Repo org@cloud',
 				stderr: '', exitCode: 0,
 			});
 			expect(await backend.getCurrentChangesetId()).toBe(42);
 		});
 
-		it('returns undefined when cm wi exits non-zero', async () => {
+		it('returns undefined when cm status exits non-zero', async () => {
 			mockExecCm.mockResolvedValue({ stdout: '', stderr: 'broken', exitCode: 1 });
 			expect(await backend.getCurrentChangesetId()).toBeUndefined();
 		});
 
-		it('returns undefined when cm wi output has no CS prefix', async () => {
+		it('returns undefined when cm status prints no header', async () => {
 			mockExecCm.mockResolvedValue({
 				stdout: 'UNEXPECTED OUTPUT',
 				stderr: '', exitCode: 0,
@@ -286,7 +286,7 @@ describe('CliBackend', () => {
 			// cs:0 is the empty-initial changeset; treating it as a valid HEAD
 			// would re-introduce the B3 bug. The method must reject it.
 			mockExecCm.mockResolvedValue({
-				stdout: 'CS 0 cs:0@rep:Repo@org',
+				stdout: 'STATUS 0 Repo org@cloud',
 				stderr: '', exitCode: 0,
 			});
 			expect(await backend.getCurrentChangesetId()).toBeUndefined();
@@ -405,9 +405,9 @@ describe('CliBackend', () => {
 
 		it('converts bare serverpath to workspace-relative path for cm cat', async () => {
 			// Post-0.6 (diff fix): getFileContent for bare serverpath first
-			// runs `cm wi --machinereadable` to resolve workspace HEAD so the
+			// runs `cm status --header` to resolve workspace HEAD so the
 			// base side comes from the loaded base, not the working copy. When
-			// wi returns nothing parseable, the code falls back to bare cm cat
+			// status returns nothing parseable, the code falls back to bare cm cat
 			// — which is the path this test still locks down.
 			mockExecCm.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
 			mockReadFile.mockResolvedValue(Buffer.from('base content'));
@@ -416,7 +416,7 @@ describe('CliBackend', () => {
 			expect(result).toBeInstanceOf(Buffer);
 			expect(result?.toString()).toBe('base content');
 			// Find the cm cat call (may not be the first — HEAD-resolution
-			// runs cm wi first, then a possible cm find revision before falling
+			// runs cm status first, then a possible cm find revision before falling
 			// through to the bare-cat fallback we're locking here).
 			const catCall = mockExecCm.mock.calls.find((c) => c[0][0] === 'cat');
 			expect(catCall, 'expected at least one cm cat call').toBeDefined();
@@ -425,19 +425,26 @@ describe('CliBackend', () => {
 			expect(argv[2]).toMatch(/^--file=/);
 		});
 
-		it('handles serverpath#cs:N format via revision resolution', async () => {
-			// First call: cm find revision (returns the revid via stdout).
-			mockExecCm.mockResolvedValueOnce({
-				stdout: '123\n',
-				stderr: '',
-				exitCode: 0,
+		it('reads the base of a pending file at the workspace changeset', async () => {
+			mockExecCm.mockImplementation(async (argv: string[]) => ({
+				stdout: argv[0] === 'status' ? 'STATUS 201 Repo org@cloud' : '', stderr: '', exitCode: 0,
+			}));
+			mockReadFile.mockResolvedValue(Buffer.from('base'));
+
+			const result = await backend.getFileContent('serverpath:/Assets/Foo.cs');
+			expect(result?.toString()).toBe('base');
+			const cats = mockExecCm.mock.calls.map(c => c[0]).filter(a => a[0] === 'cat');
+			expect(cats.map(a => a[1])).toEqual(['serverpath:/Assets/Foo.cs#cs:201']);
+		});
+
+		it('falls back to revision lookup when cm rejects serverpath#cs:N', async () => {
+			mockExecCm.mockImplementation(async (argv: string[]) => {
+				if (argv[0] === 'find') return { stdout: '123\n', stderr: '', exitCode: 0 };
+				return { stdout: '', stderr: '', exitCode: argv[1] === 'revid:123' ? 0 : 1 };
 			});
-			// Second call: cm cat revid:123 --file=<temp> (just an exitCode).
-			mockExecCm.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
-			mockReadFile.mockResolvedValueOnce(Buffer.from('revision content'));
+			mockReadFile.mockResolvedValue(Buffer.from('revision content'));
 
 			const result = await backend.getFileContent('serverpath:/Assets/Foo.cs#cs:42');
-			expect(result).toBeInstanceOf(Buffer);
 			expect(result?.toString()).toBe('revision content');
 		});
 
