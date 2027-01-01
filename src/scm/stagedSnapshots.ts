@@ -15,6 +15,8 @@ const MEMENTO_KEY = 'bpscm.stagedSnapshots';
 /** Bigger files are only hashed, like binary ones. */
 const MAX_TEXT_BYTES = 5 * 1024 * 1024;
 const BINARY_SNIFF_BYTES = 8000;
+/** Two writes this close together can get the same file times. */
+const SAME_TIME_MS = 100;
 /** Stands in for the content hash of a folder. */
 const FOLDER = 'folder';
 
@@ -184,9 +186,11 @@ export class StagedSnapshots {
 		let content: Buffer | undefined;
 		try {
 			const st = await fs.stat(abs);
+			const justWritten = Date.now() - st.ctimeMs < SAME_TIME_MS;
 			stamp = `${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
 			const known = this.disk.get(key);
 			if (!force && known?.stamp === stamp) return { hash: known.hash };
+			if (justWritten) stamp = '';
 			if (st.isDirectory()) {
 				hash = FOLDER;
 			} else if (st.size <= MAX_TEXT_BYTES) {
