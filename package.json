@@ -640,7 +640,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.27.1",
-    "@types/diff": "^7.0.2",
     "diff": "^9.0.0",
     "openapi-fetch": "^0.13.0",
     "zod": "^3.25.76"
@@ -657,7 +656,6 @@
     "@types/node": "^25.4.0",
     "@types/vscode": "^1.95.0",
     "@vscode/vsce": "^3.2.0",
-    "electron": "^41.0.0",
     "esbuild": "^0.27.4",
     "openapi-typescript": "^7.4.0",
     "typescript": "^5.7.0",
