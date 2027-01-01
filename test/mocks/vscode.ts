@@ -110,6 +110,7 @@ export class TreeItem {
 // --- Enums ---
 
 export const StatusBarAlignment = { Left: 1, Right: 2 } as const;
+export const ExtensionMode = { Production: 1, Development: 2, Test: 3 } as const;
 export const ProgressLocation = { SourceControl: 1, Notification: 15, Window: 10 } as const;
 export const ConfigurationTarget = { Global: 1, Workspace: 2, WorkspaceFolder: 3 } as const;
 export const OverviewRulerLane = { Left: 1, Center: 2, Right: 4, Full: 7 } as const;

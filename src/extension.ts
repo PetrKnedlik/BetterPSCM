@@ -33,6 +33,7 @@ import { ReviewDecorationProvider } from './providers/reviewDecorationProvider';
 import { HistoryGraphViewProvider } from './views/historyGraphPanel';
 import { COMMANDS } from './constants';
 import { detectWorkspace, detectCachedToken, hasPlasticWorkspace } from './util/plasticDetector';
+import { updateFromGitHub } from './util/selfUpdate';
 import { getWorkspaceRootUri } from './util/workspaceRoot';
 import { detectCm, isCmAvailable } from './core/cmCli';
 import { getBackend, setBackend } from './core/backend';
@@ -64,6 +65,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		log('Not a Plastic SCM workspace.');
 		return;
 	}
+
+	void updateFromGitHub(context);
 
 	detectOrgNameHints();
 

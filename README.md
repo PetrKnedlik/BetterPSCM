@@ -40,6 +40,7 @@ Feature-complete Plastic SCM integration for VS Code — staging, diffs, branche
 ### Workspace
 - **Auto-detection** — Reads `.plastic/` folder to auto-configure server, org, repo, and branch. Also works when you open a subfolder of the workspace
 - **Workspace update** — Pull latest changes with conflict handling
+- **Self-update** — Installs the newest GitHub release when a workspace opens, then offers to reload the window
 - **SSO auto-login** — Picks up Unity SSO tokens from the Plastic desktop client
 
 ### AI Agent Support (MCP)

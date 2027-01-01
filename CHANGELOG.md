@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **Updates itself.** When a Plastic workspace opens, the extension installs the
+  newest GitHub release and offers to reload the window.
 - **Opening a subfolder of a Plastic workspace works**, for example the Godot
   project inside the repository. All changes of the workspace are shown.
 - **Godot support.** Scripts, scenes, resources and other Godot text formats are
