@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { switchBranch, fetchWorkspaceStatus, checkinFiles, undoCheckout } from '../core/workspace';
-import { execCm, killActiveChildren } from '../core/cmCli';
+import { execCmWithContext, killActiveChildren } from '../core/cmCli';
+import type { PlasticContext } from '../core/context';
 import { log, logError } from '../util/logger';
 import { showErrorWithOutputAction } from '../util/errorToast';
 
@@ -9,6 +10,7 @@ export type SwitchResult = 'switched' | 'cancelled' | 'failed';
 export interface PollingController {
 	pausePolling(): void;
 	resumePolling(): void;
+	getContext?(): PlasticContext | undefined;
 }
 
 /**
@@ -95,22 +97,34 @@ export async function safeSwitchBranch(targetBranch: string, poller?: PollingCon
 				return 'failed';
 			}
 		} else if (choice === 'Shelve & Switch') {
+			let shelf = 'sh:<id>';
+			let shelved = false;
 			try {
 				await vscode.window.withProgress(
 					{ location: vscode.ProgressLocation.Notification, title: 'Shelving pending changes...' },
 					async () => {
-						const shelveResult = await execCm(['shelveset', 'save', '-c', `Auto-shelve before switching to ${targetBranch}`]);
+						const ctx = poller?.getContext?.();
+						if (!ctx) throw new Error('cm CLI is not available');
+						// Without --all cm skips files that changed without a checkout,
+						// and the undo below would then discard them for good.
+						const shelveResult = await execCmWithContext(ctx, [
+							'shelveset', 'create', '--all',
+							`-c=Auto-shelve before switching to ${targetBranch}`,
+						]);
 						if (shelveResult.exitCode !== 0) {
-							throw new Error(`cm shelveset save failed (exit ${shelveResult.exitCode}): ${shelveResult.stderr || shelveResult.stdout}`);
+							throw new Error(`cm shelveset create failed (exit ${shelveResult.exitCode}): ${shelveResult.stderr || shelveResult.stdout}`);
 						}
+						shelved = true;
+						shelf = shelveResult.stdout.match(/sh:\d+/)?.[0] ?? shelf;
 						log(`[safeSwitchBranch] shelved ${realChangePaths.length} changes`);
 						await undoCheckout(realChangePaths);
 					},
 				);
-				vscode.window.showInformationMessage(`Shelved ${realChangePaths.length} change(s). Use "cm shelveset apply" to restore them later.`);
+				vscode.window.showInformationMessage(`Shelved ${realChangePaths.length} change(s). Use "cm shelveset apply ${shelf}" to restore them later.`);
 			} catch (err) {
+				const reason = err instanceof Error ? err.message : String(err);
 				showErrorWithOutputAction(
-					`Shelve failed: ${err instanceof Error ? err.message : String(err)}`,
+					shelved ? `Saved as ${shelf}, but undoing local changes failed: ${reason}` : `Shelve failed: ${reason}`,
 					err,
 				);
 				return 'failed';

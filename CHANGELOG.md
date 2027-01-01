@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+- **Multi-line check-in comments no longer check in unstaged files.** On
+  Windows, cmd.exe cut the command at the first line break and dropped the
+  file list, so cm checked in every checked-out change.
+- `%`, quotes and `&` in comments, and `&`, `^`, `<`, `>` in file names, now
+  reach cm intact.
+- Check-ins with more than about 100 files no longer fail with "The command
+  line is too long".
+- **Shelve & Switch works.** It runs in the workspace, includes files changed
+  without a checkout, and names the shelf to restore.
+- Detected workspace settings are no longer written to `.vscode/settings.json`.
+  After upgrading, delete the `bpscm.serverUrl`, `bpscm.organizationName`,
+  `bpscm.repositoryName` and `bpscm.workspaceGuid` lines that 0.7.4 saved
+  there, because saved values override detected ones.
+
 ## [0.7.4] - 2026-07-25
 
 Fixes non-English text showing as `?` throughout the extension — the
