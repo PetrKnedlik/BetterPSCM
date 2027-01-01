@@ -395,6 +395,7 @@ function execCmStreamingRaw(
 		const proc = spawn(spawnPlan.command, spawnPlan.args, {
 			cwd: effectiveCwd,
 			windowsHide: true,
+			windowsVerbatimArguments: spawnPlan.windowsVerbatimArguments,
 			stdio: ['ignore', 'pipe', 'pipe'],
 			env: { ...process.env, ...CM_HEADLESS_ENV },
 		});
@@ -469,6 +470,7 @@ function execCmRaw(
 		const opts: {
 			cwd?: string;
 			windowsHide?: boolean;
+			windowsVerbatimArguments?: boolean;
 			maxBuffer?: number;
 			env?: NodeJS.ProcessEnv;
 			encoding: 'buffer';
@@ -494,6 +496,7 @@ function execCmRaw(
 		// Route through the UTF-8 launcher on Windows so cm stops substituting
 		// `?` for characters outside the active console code page.
 		const spawnPlan = buildCmSpawn(binary, args);
+		opts.windowsVerbatimArguments = spawnPlan.windowsVerbatimArguments;
 		const child = execFile(spawnPlan.command, spawnPlan.args, opts, (err, stdout, stderr) => {
 			_activeChildren.delete(child);
 			// stdout/stderr are Buffers here (encoding: 'buffer'); decode them

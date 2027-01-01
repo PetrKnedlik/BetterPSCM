@@ -10,6 +10,8 @@ import { PLASTIC_URI_SCHEME } from '../constants';
 import { DIFF_CHANGE_TYPES, BULK_OPERATION_THRESHOLD } from '../core/safety';
 import { executeDestructiveRevert, classifyDestructiveFiles, AuditLogger } from '../core/destructiveOps';
 import { openDiffEditor } from '../util/diffView';
+import { buildBaseRevisionUri } from '../scm/quickDiffProvider';
+import { EDITED_AFTER_STAGING, type StagedView } from '../scm/resourceStateFactory';
 import { getBackend } from '../core/backend';
 import { getCurrentBranch } from '../core/workspace';
 
@@ -75,11 +77,12 @@ export function registerGeneralCommands(
 	context.subscriptions.push(
 		vscode.commands.registerCommand(
 			COMMANDS.openChange,
-			async (uriOrState: vscode.Uri | vscode.SourceControlResourceState, changeOrStates?: NormalizedChange | vscode.SourceControlResourceState[]) => {
+			async (uriOrState: vscode.Uri | vscode.SourceControlResourceState, changeOrStates?: NormalizedChange | vscode.SourceControlResourceState[], view?: StagedView) => {
 				// Normalize: inline icon passes (ResourceState, ResourceState[]),
 				// clicking file name passes (Uri, NormalizedChange) from command.arguments
 				let uri: vscode.Uri;
 				let change: NormalizedChange | undefined;
+				let stagedView = view;
 
 				if (uriOrState && typeof uriOrState === 'object' && 'resourceUri' in uriOrState) {
 					// Called from inline icon — first arg is SourceControlResourceState
@@ -87,6 +90,7 @@ export function registerGeneralCommands(
 					uri = state.resourceUri;
 					// Extract change from the resource state's command arguments
 					change = state.command?.arguments?.[1] as NormalizedChange | undefined;
+					stagedView = state.command?.arguments?.[2] as StagedView | undefined;
 				} else {
 					uri = uriOrState as vscode.Uri;
 					change = changeOrStates as NormalizedChange | undefined;
@@ -98,6 +102,11 @@ export function registerGeneralCommands(
 				if (change?.dataType === 'Directory') return;
 
 				try {
+					if (change && stagedView) {
+						await openStagedView(uri, change, stagedView);
+						return;
+					}
+
 					if (!change || !DIFF_CHANGE_TYPES.has(change.changeType)) {
 						await vscode.window.showTextDocument(uri);
 						return;
@@ -142,7 +151,9 @@ export function registerGeneralCommands(
 			for (const arg of resourceStates) {
 				const items = Array.isArray(arg) ? arg : [arg];
 				for (const item of items) {
-					if (item?.resourceUri) {
+					// Private files have no base revision to go back to. Reverting edits made
+					// after staging would throw away the staged version too.
+					if (item?.resourceUri && !item.contextValue?.startsWith('private') && item.contextValue !== EDITED_AFTER_STAGING) {
 						paths.push(vscode.workspace.asRelativePath(item.resourceUri, false));
 					}
 				}
@@ -220,6 +231,22 @@ export function registerGeneralCommands(
 			}
 		}),
 	);
+}
+
+/** Open a staged row (base and staged version) or its newer edits (staged version and disk). */
+async function openStagedView(uri: vscode.Uri, change: NormalizedChange, view: StagedView): Promise<void> {
+	const fileName = change.path.split('/').pop() ?? change.path;
+	if (!view.stagedUri) {
+		vscode.window.showInformationMessage(
+			`${fileName} changed after you staged it. It is a binary or large file, so there is no text diff.`,
+		);
+	} else if (view.side === 'edits') {
+		await openDiffEditor(view.stagedUri, uri, `${fileName} (Staged ↔ Working)`);
+	} else if (DIFF_CHANGE_TYPES.has(change.changeType)) {
+		await openDiffEditor(buildBaseRevisionUri(getWorkspaceGuid(), change), view.stagedUri, `${fileName} (Base ↔ Staged)`);
+	} else {
+		await vscode.commands.executeCommand('vscode.open', view.stagedUri);
+	}
 }
 
 /**

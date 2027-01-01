@@ -31,8 +31,8 @@ import { ReviewCommentsTreeProvider } from './views/reviewCommentsTreeProvider';
 import { ReviewNavigationController } from './providers/reviewNavigationController';
 import { ReviewDecorationProvider } from './providers/reviewDecorationProvider';
 import { HistoryGraphViewProvider } from './views/historyGraphPanel';
-import { COMMANDS, SETTINGS } from './constants';
-import { detectWorkspace, detectClientConfig, detectCachedToken, hasPlasticWorkspace } from './util/plasticDetector';
+import { COMMANDS } from './constants';
+import { detectWorkspace, detectCachedToken, hasPlasticWorkspace } from './util/plasticDetector';
 import { detectCm, isCmAvailable } from './core/cmCli';
 import { getBackend, setBackend } from './core/backend';
 import { CliBackend } from './core/backendCli';
@@ -57,8 +57,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		initDetectedConfig(wsFolder.uri.fsPath);
 	}
 
-	// Auto-detect workspace from .plastic folder if not yet configured
-	await autoDetectAndConfigure();
+	detectOrgNameHints();
 
 	// Detect cm CLI early so isConfigured() can account for it. The probe
 	// runs `cm version` which doesn't need a workspace root, so we don't
@@ -98,10 +97,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 }
 
 /**
- * Auto-detect Plastic SCM workspace info from the .plastic folder
- * and populate settings if they are empty.
+ * Auto-detect Plastic SCM workspace info from the .plastic folder and register
+ * org name hints. Detected values stay in memory (see initDetectedConfig). They
+ * are not written to settings.json, which is often shared through version
+ * control while the workspace GUID is personal.
  */
-async function autoDetectAndConfigure(): Promise<void> {
+function detectOrgNameHints(): void {
 	const wsFolder = vscode.workspace.workspaceFolders?.[0];
 	if (!wsFolder) return;
 
@@ -132,51 +133,6 @@ async function autoDetectAndConfigure(): Promise<void> {
 			setOrgNameHints(hints);
 			log(`  Org name hints for REST API: ${hints.join(', ')}`);
 		}
-	}
-
-	const config = vscode.workspace.getConfiguration();
-
-	// Build list of settings that need to be populated
-	const desired: Array<[string, string]> = [
-		[SETTINGS.serverUrl, info.serverUrl],
-		[SETTINGS.organizationName, info.organizationName],
-		[SETTINGS.repositoryName, info.repositoryName],
-		[SETTINGS.workspaceGuid, info.workspaceGuid],
-	];
-
-	const updates = desired.filter(([key, value]) => {
-		const current = config.get<string>(key);
-		if (!current) return true;
-		// Re-write serverUrl if invalid or changed (e.g., wrong cloud region)
-		if (key === SETTINGS.serverUrl && current !== value) {
-			log(`  Updating ${key}: "${current}" → "${value}"`);
-			return true;
-		}
-		// Re-write organizationName or repositoryName if changed
-		if ((key === SETTINGS.organizationName || key === SETTINGS.repositoryName) && current !== value) {
-			log(`  Updating ${key}: "${current}" → "${value}"`);
-			return true;
-		}
-		return false;
-	});
-
-	if (updates.length > 0) {
-		// Write all settings concurrently to avoid partial writes
-		await Promise.all(
-			updates.map(async ([key, value]) => {
-				await config.update(key, value, vscode.ConfigurationTarget.Workspace);
-				log(`  Auto-configured ${key} = ${value}`);
-			}),
-		);
-
-		const clientInfo = detectClientConfig();
-		if (clientInfo) {
-			log(`  Client mode: ${clientInfo.workingMode}, user: ${clientInfo.userEmail}`);
-		}
-
-		vscode.window.showInformationMessage(
-			`BetterPSCM: Auto-detected workspace "${info.workspaceName}" on branch ${info.currentBranch}`,
-		);
 	}
 }
 
@@ -253,7 +209,7 @@ async function setupProvider(context: vscode.ExtensionContext): Promise<void> {
 	// Create the SCM provider — receives the context so command handlers can
 	// pass it down into context-aware helpers like detectStaleChanges().
 	const provider = disposables.add(
-		new PlasticScmProvider(wsFolder.uri, context.workspaceState, plasticCtx),
+		new PlasticScmProvider(wsFolder.uri, context.workspaceState, plasticCtx, context.storageUri?.fsPath),
 	);
 
 	// Register all commands

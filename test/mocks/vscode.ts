@@ -56,6 +56,10 @@ export class Uri {
 	}
 }
 
+export class RelativePattern {
+	constructor(public readonly base: Uri | string, public readonly pattern: string) {}
+}
+
 // --- EventEmitter ---
 
 export class EventEmitter<T> {
@@ -214,6 +218,20 @@ export const workspace = {
 	})),
 	registerTextDocumentContentProvider: vi.fn(() => ({ dispose: vi.fn() })),
 	onDidChangeConfiguration: vi.fn(() => ({ dispose: vi.fn() })),
+	createFileSystemWatcher: vi.fn(() => {
+		const change = new EventEmitter<Uri>();
+		const create = new EventEmitter<Uri>();
+		const remove = new EventEmitter<Uri>();
+		return {
+			onDidChange: change.event,
+			onDidCreate: create.event,
+			onDidDelete: remove.event,
+			dispose: vi.fn(),
+			_change: change,
+			_create: create,
+			_delete: remove,
+		};
+	}),
 	workspaceFolders: undefined as any,
 };
 

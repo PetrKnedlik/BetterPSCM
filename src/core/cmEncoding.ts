@@ -41,10 +41,9 @@
  *    Why a batch file rather than `cmd /c "chcp 65001 && cm …"`? Because the
  *    inline form requires every argument to survive cmd's quoting rules, and
  *    cm's `--format={path}|{status}` strings contain `|`, which cmd treats as a
- *    pipe. Forwarding with `%*` keeps the arguments in Node's normal argv array
- *    — they are quoted by the OS layer exactly as they would be without the
- *    wrapper. This also stays correct when Node itself runs under WSL, where
- *    the interop layer rewrites embedded quotes.
+ *    pipe. Node only quotes arguments containing whitespace or quotes, so we
+ *    quote every argument ourselves. Arguments cmd cannot carry at all (line
+ *    breaks, `%`, `"`) bypass the launcher — see {@link CMD_UNSAFE}.
  *
  * 2. **Decode deliberately, never implicitly** — capture raw bytes
  *    (`encoding: 'buffer'` / raw `Buffer` chunks) and run them through
@@ -118,17 +117,19 @@ export function resetCmEncodingState(dir?: string): void {
 /**
  * Build the `(command, args)` pair to spawn so that cm emits UTF-8.
  *
- * On Windows this becomes `cmd.exe /d /s /c <launcher.bat> <binary> <args…>`,
- * which sets the console code page to UTF-8 before handing off to cm.
- * Everywhere else the command is returned untouched.
+ * On Windows this becomes `cmd.exe /d /s /c ""<launcher.bat>" "<binary>" "<arg>"…"`,
+ * which sets the console code page to UTF-8 before handing off to cm. Every
+ * argument is quoted so cmd treats `& | < > ^` literally. Callers must pass
+ * `windowsVerbatimArguments` on to spawn, or Node re-escapes the quotes.
  *
- * Argument values are never string-concatenated into a shell command, so paths
- * with spaces and format strings containing `|` need no escaping.
+ * If any argument is {@link CMD_UNSAFE}, or the line would exceed cmd.exe's
+ * 8191-character limit, cm is spawned directly instead.
+ * Everywhere else the command is returned untouched.
  */
 export function buildCmSpawn(
 	binary: string,
 	args: string[],
-): { command: string; args: string[] } {
+): { command: string; args: string[]; windowsVerbatimArguments?: boolean } {
 	if (process.platform !== 'win32') {
 		return { command: binary, args };
 	}
@@ -136,7 +137,32 @@ export function buildCmSpawn(
 	if (!launcher) {
 		return { command: binary, args };
 	}
-	return { command: 'cmd.exe', args: ['/d', '/s', '/c', launcher, binary, ...args] };
+	const parts = [launcher, binary, ...args];
+	if (parts.some(part => CMD_UNSAFE.test(part))) {
+		return { command: binary, args };
+	}
+	const line = `"${parts.map(quoteForCmd).join(' ')}"`;
+	if (line.length > 8000) {
+		return { command: binary, args };
+	}
+	return {
+		command: 'cmd.exe',
+		args: ['/d', '/s', '/c', line],
+		windowsVerbatimArguments: true,
+	};
+}
+
+/**
+ * Characters that cannot pass through cmd.exe intact, even quoted. A line break
+ * ends the command: a multi-line check-in comment would drop every argument
+ * after it, including the file list, and cm then checks in ALL pending changes.
+ * `%` expands variables and `"` ends the quoting.
+ */
+const CMD_UNSAFE = /[\r\n%"]/;
+
+/** Quote one argument. Trailing backslashes are doubled so they don't escape the closing quote. */
+function quoteForCmd(arg: string): string {
+	return `"${arg.replace(/\\+$/, '$&$&')}"`;
 }
 
 /**

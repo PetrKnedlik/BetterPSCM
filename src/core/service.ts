@@ -1,10 +1,10 @@
 import type { PlasticBackend } from './backend';
 import type { PlasticContext } from './context';
 import type { StagingStore } from './stagingStore';
-import type { StatusResult, CheckinResult } from './types';
+import type { StatusResult, CheckinResult, NormalizedChange } from './types';
 import { expandMetaCompanions, isCommittableChange } from './safety';
 import { isFileStale, STALE_DETECTION_BATCH_SIZE } from './staleDetection';
-import { normalizePath } from '../util/path';
+import { normalizePath, pathKey } from '../util/path';
 import { log } from '../util/logger';
 
 /**
@@ -21,6 +21,38 @@ const CM_CHECKIN_REJECTION_PATTERNS: readonly RegExp[] = [
 	/cannot checkin '([^']+)'/i,
 	/not changed in current workspace.*?'([^']+)'/i,
 ];
+
+/**
+ * Make cm accept the moves among `paths` in a checkin: register the ones only
+ * made on disk (LM), and check out edited files inside moved folders, which cm
+ * otherwise leaves out without an error.
+ */
+export async function prepareMoves(
+	backend: PlasticBackend,
+	changes: NormalizedChange[],
+	paths: string[],
+): Promise<void> {
+	const selected = new Set(paths.map(normalizePath));
+	const chosen = changes.filter(c => selected.has(normalizePath(c.path)));
+	const moves = chosen.filter(c => c.locallyMoved && c.sourcePath);
+
+	// cm can't move into a folder it doesn't know. This adds only the folder, not its files.
+	const newFolders = changes
+		.filter(c => c.changeType === 'private' && c.dataType === 'Directory')
+		.map(c => c.path)
+		.filter(dir => moves.some(m => m.path.startsWith(dir + '/')));
+	if (newFolders.length > 0) await backend.addToSourceControl(newFolders);
+
+	for (const move of moves) {
+		await backend.registerLocalMove(move.sourcePath!, move.path);
+	}
+
+	const movedFolders = chosen.filter(c => c.sourcePath && c.dataType === 'Directory');
+	const editedInside = chosen
+		.filter(c => c.changeType === 'changed' && movedFolders.some(f => c.path.startsWith(f.path + '/')))
+		.map(c => c.path);
+	if (editedInside.length > 0) await backend.checkout(editedInside);
+}
 
 /** Options for staging and add-to-source-control operations. */
 export interface StageOptions {
@@ -66,9 +98,9 @@ export class PlasticService {
 		this.store.remove(paths);
 	}
 
-	/** Stage all pending changes. */
-	async stageAll(): Promise<void> {
-		const status = await this.backend.getStatus(true);
+	/** Stage all pending changes. Pass false to leave private (unversioned) files out. */
+	async stageAll(includePrivate = true): Promise<void> {
+		const status = await this.backend.getStatus(includePrivate);
 		this.store.add(status.changes.map(c => c.path));
 	}
 
@@ -119,6 +151,8 @@ export class PlasticService {
 		const movedPaths = new Set(status.changes.filter(c => c.sourcePath).map(c => c.path));
 
 		let paths = this._resolvePaths(status, { all, excludePaths });
+		// Before the removals: a deleted folder would take files moved out of it along.
+		await prepareMoves(this.backend, status.changes, paths);
 		const autoAdded = autoAddPrivate ? await this._autoAddPrivate(paths, changeMap) : [];
 		const autoRemoved = await this._autoRemoveDeleted(paths, changeMap);
 		const { filtered, autoExcluded } = this._filterCommittable(paths, changeMap, autoAdded);
@@ -137,9 +171,11 @@ export class PlasticService {
 	): string[] {
 		let paths: string[];
 		if (options.all) {
-			paths = status.changes.filter(c => c.dataType !== 'Directory').map(c => c.path);
+			paths = status.changes.filter(c => c.dataType !== 'Directory' || c.sourcePath).map(c => c.path);
 		} else if (this.store.getAll().size > 0) {
-			paths = [...this.store.getAll()];
+			// Use cm's spelling: the steps after this compare paths exactly.
+			const spelling = new Map(status.changes.map(c => [pathKey(c.path), c.path]));
+			paths = [...this.store.getAll()].map(p => spelling.get(pathKey(p)) ?? p);
 		} else {
 			throw new Error('No files staged. Use stage first, or set all=true.');
 		}

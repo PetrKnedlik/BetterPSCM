@@ -20,7 +20,9 @@ vi.mock('../../../src/constants', () => ({
 	PLASTIC_URI_SCHEME: 'plastic',
 }));
 
-import { PlasticQuickDiffProvider } from '../../../src/scm/quickDiffProvider';
+import { PlasticContentProvider, PlasticQuickDiffProvider } from '../../../src/scm/quickDiffProvider';
+import { fetchFileContent } from '../../../src/core/workspace';
+import { parsePlasticUri } from '../../../src/util/uri';
 import type { NormalizedChange } from '../../../src/core/types';
 
 describe('PlasticQuickDiffProvider', () => {
@@ -94,5 +96,16 @@ describe('PlasticQuickDiffProvider', () => {
 
 		const uri = Uri.file('/workspace/src/foo.ts');
 		expect(provider.provideOriginalResource(uri as any)).toBeUndefined();
+	});
+});
+
+describe('PlasticContentProvider', () => {
+	it('fetches again after a failed fetch instead of caching an empty base', async () => {
+		vi.mocked(parsePlasticUri).mockReturnValue({ workspaceGuid: 'ws', revisionGuid: 'serverpath:/a.gd', filePath: 'a.gd' });
+		vi.mocked(fetchFileContent).mockResolvedValueOnce(undefined).mockResolvedValueOnce(Buffer.from('base'));
+		const content = new PlasticContentProvider();
+		const uri = Uri.file('/a.gd') as any;
+		expect(await content.provideTextDocumentContent(uri)).toBe('');
+		expect(await content.provideTextDocumentContent(uri)).toBe('base');
 	});
 });

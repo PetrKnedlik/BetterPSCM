@@ -812,17 +812,17 @@ merge to abort" when there's no record. This tool handles the workspace-state
 case: pre-0.5.0 orphan merges, externally-driven merges, or any state where
 'cm status' reports fromMerge=true paths without a tracking record.
 
-Detection: union of '.plastic/bpscm/last-merge.json' AND cm-reported
-fromMerge paths. Either signal alone is enough; both clean → no-op.
+Detection: an uncommitted merge in '.plastic/bpscm/last-merge.json' OR
+cm-reported fromMerge paths. Neither → no-op. A committed merge does not count.
 
 Revert is wholesale: 'cm unco . -a --dependencies' reverts EVERY pending
 change in the workspace, not just merge-touched ones. The --dependencies
 flag is essential — bare 'cm unco -a' partial-fails on moved-file pairs
-(F19 from pass 4).
+(F19 from pass 4). The files are backed up first; the note has the path.
 
 Schema:
-  - confirm_bulk: false (default) — preview only. Returns the candidate
-    count + first ~10 paths, does NOT touch the workspace.
+  - confirm_bulk: false (default) — preview only. Returns the count of all
+    pending changes + first ~10 paths, does NOT touch the workspace.
   - confirm_bulk: true — runs cm unco and clears the tracking record.
 
 Response:

@@ -1,3 +1,5 @@
+import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from 'child_process';
+import { join } from 'path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
 	buildCmSpawn,
@@ -8,6 +10,8 @@ import {
 	resetCmEncodingState,
 	CP_UTF8,
 } from '../../../src/core/cmEncoding';
+
+const ECHO_SCRIPT = join(__dirname, '../../fixtures/echoArgs.js');
 
 /**
  * Regression guards for GitHub issue #1 (https://github.com/Lint111/BetterPSCM/issues/1).
@@ -154,28 +158,46 @@ describe('cmEncoding — buildCmSpawn', () => {
 		const plan = buildCmSpawn('C:\\Program Files\\PlasticSCM5\\client\\cm.exe', ['status']);
 		expect(plan.command).toBe('cmd.exe');
 		expect(plan.args.slice(0, 3)).toEqual(['/d', '/s', '/c']);
-		expect(plan.args[3]).toMatch(/cm-utf8\.bat$/);
-		// The binary and its args follow the launcher as ordinary argv entries,
-		// so nothing has to survive cmd.exe's quoting rules.
-		expect(plan.args[4]).toBe('C:\\Program Files\\PlasticSCM5\\client\\cm.exe');
-		expect(plan.args[5]).toBe('status');
+		expect(plan.args[3]).toMatch(/^"".*cm-utf8\.bat" "C:\\Program Files\\PlasticSCM5\\client\\cm\.exe" "status""$/);
+		expect(plan.windowsVerbatimArguments).toBe(true);
 	});
 
-	it('passes format strings containing cmd metacharacters through untouched', () => {
+	it.each([
+		'-c=first line\nsecond line', '-c=first\r\nsecond', '-c=100%PATH%', '-c=say "a & b"',
+	])('on Windows spawns cm directly for an argument cmd cannot carry: %j', (arg) => {
 		setPlatform('win32');
-		// `|` is a cmd pipe operator; it must reach cm literally. Passing args
-		// as argv entries (not a concatenated command string) guarantees this.
-		const fmt = '--format={path}|{status}';
-		const plan = buildCmSpawn('cm.exe', ['diff', 'cs:1', 'cs:2', fmt]);
-		expect(plan.args).toContain(fmt);
-		expect(plan.args[plan.args.length - 1]).toBe(fmt);
+		const args = ['checkin', arg, '--machinereadable', 'a.txt'];
+		expect(buildCmSpawn('cm.exe', args)).toEqual({ command: 'cm.exe', args });
+	});
+
+	it('on Windows spawns cm directly when the command line is too long for cmd', () => {
+		setPlatform('win32');
+		const args = ['checkin', ...Array.from({ length: 200 }, (_, i) => `textures/${'x'.repeat(60)}_${i}.png`)];
+		expect(buildCmSpawn('cm.exe', args)).toEqual({ command: 'cm.exe', args });
+	});
+
+	it.runIf(realPlatform === 'win32')('delivers every argument intact through a real process', () => {
+		const args = [
+			'--format={path}|{status}', 'a&b.txt', 'a & b', 'x^y', 'a<b>c', 'C:\\dir with\\', '',
+			'-c=first line\nsecond "line" & 100%PATH%', 'last.txt',
+		];
+		// One argument per spawn, so a directly-spawned one doesn't hide the others.
+		for (const arg of args) {
+			const sent = ['checkin', arg, 'last.txt'];
+			const plan = buildCmSpawn(process.execPath, [ECHO_SCRIPT, ...sent]);
+			const out = execFileSync(plan.command, plan.args, {
+				encoding: 'utf8',
+				windowsVerbatimArguments: plan.windowsVerbatimArguments,
+			} as ExecFileSyncOptionsWithStringEncoding);
+			expect(JSON.parse(out)).toEqual(sent);
+		}
 	});
 
 	it('writes a launcher that sets code page 65001 before forwarding', async () => {
 		setPlatform('win32');
 		const plan = buildCmSpawn('cm.exe', ['status']);
 		const { readFileSync } = await import('fs');
-		const body = readFileSync(plan.args[3], 'utf8');
+		const body = readFileSync(plan.args[3].match(/^""([^"]+)"/)![1], 'utf8');
 		expect(body).toContain(`chcp ${CP_UTF8}`);
 		// `%*` forwards the argument tail verbatim.
 		expect(body).toContain('%*');

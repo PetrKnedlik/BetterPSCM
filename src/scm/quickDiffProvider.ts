@@ -62,6 +62,13 @@ export function buildBaseRevisionUri(workspaceGuid: string, change: NormalizedCh
 	return buildPlasticUri(workspaceGuid, revSpec, basePath);
 }
 
+const STAGED_PREFIX = 'staged:';
+
+/** Build the plastic: URI for the saved staged version of a file. */
+export function buildStagedUri(workspaceGuid: string, hash: string, path: string): vscode.Uri {
+	return buildPlasticUri(workspaceGuid, STAGED_PREFIX + hash, path);
+}
+
 /**
  * TextDocumentContentProvider for the plastic: URI scheme.
  * Fetches file content from the Plastic SCM server for diff views.
@@ -71,6 +78,8 @@ export class PlasticContentProvider implements vscode.TextDocumentContentProvide
 	private readonly onDidChangeEmitter = new vscode.EventEmitter<vscode.Uri>();
 	public readonly onDidChange = this.onDidChangeEmitter.event;
 	private readonly cache = new LruCache<string, string>(50);
+
+	constructor(private readonly readStaged?: (hash: string) => Promise<string>) {}
 
 	async provideTextDocumentContent(uri: vscode.Uri): Promise<string | undefined> {
 		return this.fetchAndCache(uri);
@@ -105,9 +114,15 @@ export class PlasticContentProvider implements vscode.TextDocumentContentProvide
 		const cached = this.cache.get(cacheKey);
 		if (cached !== undefined) return cached;
 
+		// Not in the try below: an empty text would look like a real staged version.
+		if (cacheKey.startsWith(STAGED_PREFIX)) {
+			return this.readStaged?.(cacheKey.slice(STAGED_PREFIX.length));
+		}
+
 		try {
 			const content = await fetchFileContent(parsed.revisionGuid);
-			const text = content ? new TextDecoder('utf-8').decode(content) : '';
+			if (!content) return '';
+			const text = new TextDecoder('utf-8').decode(content);
 			this.cache.set(cacheKey, text);
 			return text;
 		} catch (err) {

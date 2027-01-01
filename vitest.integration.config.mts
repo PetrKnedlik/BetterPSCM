@@ -32,7 +32,7 @@ export default defineConfig({
 		alias: {
 			// Logger uses require('vscode') with a stderr fallback — alias to the
 			// same mock the unit tests use so the logger resolves cleanly.
-			vscode: path.resolve(__dirname, 'test/mocks/vscode.ts'),
+			vscode: path.resolve(import.meta.dirname, 'test/mocks/vscode.ts'),
 		},
 	},
 });

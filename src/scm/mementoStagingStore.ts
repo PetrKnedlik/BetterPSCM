@@ -1,4 +1,5 @@
 import type { StagingStore } from '../core/stagingStore';
+import { pathKey } from '../util/path';
 
 // Minimal interface matching vscode.Memento — no vscode import needed for the logic
 interface Memento {
@@ -15,23 +16,23 @@ const MEMENTO_KEY = 'bpscm.stagedPaths';
  * Replaces StagingManager — same persistence, implements StagingStore interface.
  */
 export class MementoStagingStore implements StagingStore {
-	private readonly paths: Set<string>;
+	private readonly paths: Map<string, string>;
 	private readonly listeners: Listener[] = [];
 
 	constructor(private readonly memento: Memento) {
 		const stored = memento.get<string[]>(MEMENTO_KEY, []);
-		this.paths = new Set(stored);
+		this.paths = new Map(stored.map(p => [pathKey(p), p]));
 	}
 
 	getAll(): Set<string> {
-		return new Set(this.paths);
+		return new Set(this.paths.values());
 	}
 
 	add(paths: string[]): void {
 		let changed = false;
 		for (const p of paths) {
-			if (!this.paths.has(p)) {
-				this.paths.add(p);
+			if (!this.paths.has(pathKey(p))) {
+				this.paths.set(pathKey(p), p);
 				changed = true;
 			}
 		}
@@ -41,7 +42,7 @@ export class MementoStagingStore implements StagingStore {
 	remove(paths: string[]): void {
 		let changed = false;
 		for (const p of paths) {
-			if (this.paths.delete(p)) changed = true;
+			if (this.paths.delete(pathKey(p))) changed = true;
 		}
 		if (changed) this.persist();
 	}
@@ -53,7 +54,7 @@ export class MementoStagingStore implements StagingStore {
 	}
 
 	has(path: string): boolean {
-		return this.paths.has(path);
+		return this.paths.has(pathKey(path));
 	}
 
 	/**
@@ -65,7 +66,7 @@ export class MementoStagingStore implements StagingStore {
 	}
 
 	private persist(): void {
-		this.memento.update(MEMENTO_KEY, [...this.paths]);
+		this.memento.update(MEMENTO_KEY, [...this.paths.values()]);
 		for (const l of this.listeners) l();
 	}
 }

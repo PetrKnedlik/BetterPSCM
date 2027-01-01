@@ -7,7 +7,7 @@ import type { PlasticBackend } from './backend';
  */
 const HYBRID_CLI_METHODS = new Set<string>([
 	'getStatus', 'getCurrentBranch', 'getCurrentChangesetId', 'checkin', 'getFileContent',
-	'switchBranch', 'updateWorkspace', 'undoCheckout', 'addToSourceControl', 'removeFromSourceControl',
+	'switchBranch', 'updateWorkspace', 'undoCheckout', 'addToSourceControl', 'removeFromSourceControl', 'registerLocalMove', 'checkout',
 	'getBaseRevisionContent', 'getBlame', 'getFileHistory',
 	'resolveRevisionPaths', 'checkMergeAllowed', 'executeMerge',
 	'listBranches', 'listMerges', 'findChangesetsTouchingPath',

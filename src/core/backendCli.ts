@@ -50,6 +50,7 @@ import { NotSupportedError } from './types';
 import { parseMergePreview, parseMergeExecute, MergeParseError } from './mergeParser';
 import { writePendingMerge, readPendingMerge, clearPendingMerge } from './pendingMergeStore';
 import { buildMergeUnityReimportWarning } from './destructiveOps';
+import { createBackup } from './backup';
 import { findProtectedPathViolations } from '../util/protectedPaths';
 
 const CM_CHANGE_TYPE_MAP: Record<string, StatusChangeType> = {
@@ -60,6 +61,7 @@ const CM_CHANGE_TYPE_MAP: Record<string, StatusChangeType> = {
 	DE: 'deleted',
 	LD: 'locallyDeleted',
 	MV: 'moved',
+	LM: 'moved', // moved on disk, not registered with cm yet
 	RP: 'replaced',
 	CP: 'copied',
 	IG: 'ignored',
@@ -292,15 +294,15 @@ export class CliBackend implements PlasticBackend {
 
 	/**
 	 * Resolve the workspace's current changeset id (HEAD). Returns undefined
-	 * when `cm wi` doesn't expose one — e.g. fresh workspace, transient cm
-	 * failure. B3 (0.5.3) — created so `bpscm.createLabel` can default the
+	 * when `cm status` doesn't expose one — e.g. fresh workspace, transient cm
+	 * failure. `cm wi` is no use here: on a branch it prints only `BR <branch>`. B3 (0.5.3) — created so `bpscm.createLabel` can default the
 	 * "leave empty for latest" path to a real cs:N instead of cs:0.
 	 */
 	async getCurrentChangesetId(): Promise<number | undefined> {
 		try {
-			const wiResult = await this._execCm(['wi', '--machinereadable']);
-			if (wiResult.exitCode !== 0) return undefined;
-			const m = wiResult.stdout.match(/^CS\s+(\d+)/);
+			const result = await this._execCm(['status', '--header', '--machinereadable']);
+			if (result.exitCode !== 0) return undefined;
+			const m = result.stdout.match(/^STATUS\s+(\d+)/);
 			if (!m) return undefined;
 			const id = parseInt(m[1], 10);
 			return Number.isFinite(id) && id > 0 ? id : undefined;
@@ -372,7 +374,7 @@ export class CliBackend implements PlasticBackend {
 			if (head !== undefined) {
 				log(`[getFileContent] bare serverpath → resolving HEAD cs:${head} for ${relativePath}`);
 				const fromHead = await this.catAtChangeset('/' + relativePath, String(head));
-				if (fromHead && fromHead.length > 0) return fromHead;
+				if (fromHead) return fromHead;
 				log(`[getFileContent] HEAD-based fetch returned empty, falling back to bare cm cat`);
 			}
 			// Last-resort fallback — bare path. Works for files whose base
@@ -387,26 +389,15 @@ export class CliBackend implements PlasticBackend {
 
 	/**
 	 * Fetch a file's bytes at a specific changeset, trying multiple cm forms
-	 * in priority order. Plastic's "stable" path is `revid:N` resolved via
-	 * `cm find revision` — but that query is sensitive to the exact item-path
-	 * format the repo uses, and silently returns no rows when off. The
-	 * direct `cm cat serverpath:/path#cs:N` form works on some cm versions
-	 * but not all. Trying them in order gives us the best of both.
+	 * in priority order. `cm cat serverpath:/path#cs:N` is exact but doesn't
+	 * work on every cm version. The fallback resolves `revid:N` via
+	 * `cm find revision`, which ignores branches and can pick a revision that
+	 * isn't in this changeset's history.
 	 *
 	 * Returns the byte content or undefined when every strategy failed.
 	 */
 	private async catAtChangeset(serverPath: string, csId: string): Promise<Uint8Array | undefined> {
-		// Strategy 1 — resolve revid via cm find revision, cat revid:N. Most
-		// portable when the path-match succeeds; rejects with empty stdout
-		// when it doesn't.
-		const revId = await this.resolveRevisionId(serverPath, csId);
-		if (revId) {
-			log(`[catAtChangeset] revid:${revId} (cs=${csId}, path=${serverPath})`);
-			const bytes = await this.catRevision(`revid:${revId}`, serverPath);
-			if (bytes && bytes.length > 0) return bytes;
-		}
-
-		// Strategy 2 — direct revspec. cm cat accepts
+		// Strategy 1 — direct revspec. cm cat accepts
 		// `serverpath:/path#cs:N`; the leading-slash form is what the
 		// graph view sends us. Try both with and without to survive
 		// canonicalisation drift between Plastic versions.
@@ -418,6 +409,14 @@ export class CliBackend implements PlasticBackend {
 		for (const rs of revSpecs) {
 			log(`[catAtChangeset] direct revspec: ${rs}`);
 			const bytes = await this.catRevision(rs, serverPath);
+			if (bytes) return bytes;
+		}
+
+		// Strategy 2 — resolve revid via cm find revision, cat revid:N.
+		const revId = await this.resolveRevisionId(serverPath, csId);
+		if (revId) {
+			log(`[catAtChangeset] revid:${revId} (cs=${csId}, path=${serverPath})`);
+			const bytes = await this.catRevision(`revid:${revId}`, serverPath);
 			if (bytes && bytes.length > 0) return bytes;
 		}
 
@@ -1267,6 +1266,21 @@ export class CliBackend implements PlasticBackend {
 		return paths;
 	}
 
+	async registerLocalMove(source: string, destination: string): Promise<void> {
+		const result = await this._execCm(['move', source, destination]);
+		if (result.exitCode !== 0) {
+			throw new Error(`cm move failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`);
+		}
+		log(`Registered move: "${source}" → "${destination}"`);
+	}
+
+	async checkout(paths: string[]): Promise<void> {
+		const result = await this._execCm(['checkout', ...paths]);
+		if (result.exitCode !== 0) {
+			throw new Error(`cm checkout failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`);
+		}
+	}
+
 	// Phase 7 — get base revision content for backup.
 	//
 	// 0.5.2 (F17 follow-up): routes through the same byte-accurate
@@ -1288,7 +1302,7 @@ export class CliBackend implements PlasticBackend {
 		if (head !== undefined) {
 			const serverPath = path.startsWith('/') ? path : '/' + path;
 			const fromHead = await this.catAtChangeset(serverPath, String(head));
-			if (fromHead && fromHead.length > 0) return Buffer.from(fromHead);
+			if (fromHead) return Buffer.from(fromHead);
 		}
 		const bytes = await this.catRevision(path, path);
 		return bytes ? Buffer.from(bytes) : null;
@@ -1898,8 +1912,12 @@ export class CliBackend implements PlasticBackend {
 	/**
 	 * D2 / F18 — clear an UNCOMMITTED in-flight merge.
 	 *
-	 * Detection: union of the persisted record AND any cm-reported
-	 * `fromMerge=true` paths. Either signal alone is enough.
+	 * Detection: a persisted record with changesetId 0 (not committed) OR any
+	 * cm-reported `fromMerge=true` paths. A record of a committed merge does not
+	 * count: the pending changes are then ordinary work.
+	 *
+	 * The revert covers EVERY pending change, so the preview lists all of them
+	 * and a backup is made first. If the backup fails, nothing is reverted.
 	 *
 	 * Revert mechanism: `cm unco . -a --dependencies --machinereadable`. The
 	 * `--dependencies` flag is what pass-4 / F19 documented as essential —
@@ -1920,26 +1938,12 @@ export class CliBackend implements PlasticBackend {
 
 		// 1) Detect state: record + cm status fromMerge paths.
 		const record = await readPendingMerge(root);
-		const hadRecord = !!record && (record.changesetId === 0 || record.mergedPaths.length > 0);
+		const hadRecord = record?.changesetId === 0;
 
-		let untrackedMergeFiles: string[] = [];
-		try {
-			const status = await this.getStatus(false);
-			untrackedMergeFiles = status.changes
-				.filter((c) => c.fromMerge)
-				.map((c) => c.path);
-		} catch {
-			// Best-effort — if status can't be read, fall back to record-only.
-		}
-		const hadUntrackedMergeFiles = untrackedMergeFiles.length > 0;
-
-		// Aggregate the candidate path set so the preview can show what's
-		// about to be touched without needing the user to spelunk cm status.
-		const candidatePaths = new Set<string>();
-		if (record) for (const p of record.mergedPaths) candidatePaths.add(p);
-		for (const p of untrackedMergeFiles) candidatePaths.add(p);
-		const samplePaths = Array.from(candidatePaths).slice(0, 10);
-		const candidateCount = candidatePaths.size;
+		const { changes } = await this.getStatus(false);
+		const hadUntrackedMergeFiles = changes.some((c) => c.fromMerge);
+		const samplePaths = changes.slice(0, 10).map((c) => c.path);
+		const candidateCount = changes.length;
 
 		// 2) Idempotent no-op when there's nothing to clear.
 		if (!hadRecord && !hadUntrackedMergeFiles) {
@@ -1950,7 +1954,7 @@ export class CliBackend implements PlasticBackend {
 				samplePaths: [],
 				hadRecord: false,
 				hadUntrackedMergeFiles: false,
-				note: 'No pending merge state to clear. Workspace is already clean.',
+				note: 'No uncommitted merge to clear. Nothing was changed.',
 			};
 		}
 
@@ -1963,15 +1967,21 @@ export class CliBackend implements PlasticBackend {
 				samplePaths,
 				hadRecord,
 				hadUntrackedMergeFiles,
-				note: `Would clear ${candidateCount} merge-touched file(s) via 'cm unco . -a --dependencies'. ` +
+				note: `Would revert all ${candidateCount} pending change(s) in the workspace, including any that are not part of the merge. ` +
 					`Re-invoke with confirm_bulk=true to execute.`,
 			};
 		}
 
 		// 4) Execute. The wholesale `cm unco . -a --dependencies` reverts
 		// every CO/CP/DE/MV/AD in the workspace — including any that
-		// AREN'T merge-touched. The caller authorized this via confirm_bulk;
-		// the destructive scope is documented in the schema.
+		// AREN'T merge-touched. A backup failure throws and stops the revert.
+		const backupPath = await createBackup({
+			tool: 'clear_uncommitted_merge',
+			workspace: (await this.getCurrentBranch()) || 'unknown-workspace',
+			workspaceRoot: root,
+			files: changes.filter((c) => c.dataType === 'File'),
+			getBaseContent: (p) => this.getBaseRevisionContent(p),
+		});
 		log(`[clearUncommittedMerge] running cm unco . -a --dependencies (candidate count=${candidateCount})`);
 		const result = await this._execCm(['unco', '.', '-a', '--dependencies', '--machinereadable']);
 
@@ -2001,7 +2011,8 @@ export class CliBackend implements PlasticBackend {
 			hadRecord,
 			hadUntrackedMergeFiles,
 			note: `Cleared uncommitted merge state: ${revertedCount} file(s) reverted via cm unco --dependencies` +
-				(hadRecord ? `; pending-merge record (.plastic/bpscm/last-merge.json) deleted.` : '.'),
+				(hadRecord ? `; pending-merge record (.plastic/bpscm/last-merge.json) deleted.` : '.') +
+				` Backup: ${backupPath}`,
 		};
 	}
 }
@@ -2218,39 +2229,21 @@ function parseBranchLine(line: string): BranchInfo | undefined {
 }
 
 function parseStatusLine(line: string, scopedRoot?: string): NormalizedChange | undefined {
-	const typeCode = line.substring(0, 2).trim();
-	// F20 (D3, 0.7.0): cm status emits `LM <percent>% <src> <dst>` info
-	// lines alongside the legitimate move/replace entry — a similarity
-	// marker, NOT a file entry. Pre-fix the canonical-suffix regex
-	// captured `LM 100% c:\old c:\new` straight into the path field
-	// with a bogus `type: 'replaced'`. The real move appears on its own
-	// MV line with sourcePath set; skip the LM marker outright.
-	if (typeCode === 'LM') return undefined;
-	const changeType = CM_CHANGE_TYPE_MAP[typeCode];
-	if (!changeType) return undefined;
-
-	let rest = line.substring(3);
-	if (/^LM \d+%\s/.test(rest)) {
-		// Second-code position emitted an LM marker even though the first
-		// code was a real status (e.g. cm versions that compound RP + LM).
-		// Skip — the legitimate entry is on another line.
-		return undefined;
-	}
-
-	// cm status can emit compound type codes (e.g. "AD LD <path>" for added
-	// then locally deleted, or "MV CO <oldPath> <newPath>" for moved + edited).
-	// If the remainder starts with another known type code, consume it.
-	// For non-move first codes the second code is more specific — use it.
-	// For "MV X" the move semantics matter more downstream (dual-path parsing,
-	// sourcePath capture, stale-detection bypass), so keep effectiveType='moved'.
-	let effectiveType = changeType;
-	const secondCode = rest.substring(0, 2).trim();
-	if (secondCode.length === 2 && CM_CHANGE_TYPE_MAP[secondCode] && rest.charAt(2) === ' ') {
-		if (changeType !== 'moved') {
-			effectiveType = CM_CHANGE_TYPE_MAP[secondCode];
-		}
+	// cm joins compound type codes with "+" ("CO+RP+LM") or a space ("AD LD").
+	const codes: string[] = [];
+	let rest = line;
+	for (let m = /^([A-Z]{2})[+ ]/.exec(rest); m && CM_CHANGE_TYPE_MAP[m[1]]; m = /^([A-Z]{2})[+ ]/.exec(rest)) {
+		codes.push(m[1]);
 		rest = rest.substring(3);
 	}
+	if (codes.length === 0) return undefined;
+
+	// The last code is the most specific, except that a move always wins:
+	// its line carries two paths and sourcePath matters downstream.
+	const types = codes.map(c => CM_CHANGE_TYPE_MAP[c]);
+	const effectiveType = types.includes('moved') ? 'moved' : types[types.length - 1];
+	// Moves carry a similarity before the paths; the decimal mark follows the locale.
+	if (effectiveType === 'moved') rest = rest.replace(/^[\d.,]+% /, '');
 
 	// F3 fix: cm --machinereadable status appends a multi-token merge-state
 	// suffix that the prior parser mis-split into the path. Two shapes
@@ -2314,8 +2307,8 @@ function parseStatusLine(line: string, scopedRoot?: string): NormalizedChange | 
 	filePath = stripWorkspaceRoot(filePath, scopedRoot);
 
 	// Only log compound type codes and unparseable edge cases — skip routine lines
-	if (effectiveType !== changeType) {
-		log(`[parseStatusLine] compound code="${typeCode}+${secondCode}" path="${filePath}"`);
+	if (codes.length > 1) {
+		log(`[parseStatusLine] compound code="${codes.join('+')}" path="${filePath}"`);
 	}
 	if (sourcePath) {
 		log(`[parseStatusLine] moved: "${sourcePath}" → "${filePath}"`);
@@ -2326,6 +2319,7 @@ function parseStatusLine(line: string, scopedRoot?: string): NormalizedChange | 
 		changeType: effectiveType,
 		dataType: isDirStr === 'True' ? 'Directory' : 'File',
 		sourcePath,
+		...(codes.includes('LM') ? { locallyMoved: true } : {}),
 		...(fromMerge !== undefined ? { fromMerge } : {}),
 		...(mergeContext ? { mergeContext } : {}),
 	};

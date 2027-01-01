@@ -24,6 +24,10 @@ vi.mock('../../../src/core/pendingMergeStore', () => ({
 	updatePendingConflictResolution: vi.fn(),
 }));
 
+vi.mock('../../../src/core/backup', () => ({
+	createBackup: vi.fn(async () => '/backups/1'),
+}));
+
 vi.mock('../../../src/util/plasticDetector', () => ({
 	hasPlasticWorkspace: vi.fn(() => false),
 	detectWorkspace: vi.fn(),
@@ -31,11 +35,16 @@ vi.mock('../../../src/util/plasticDetector', () => ({
 
 import { CliBackend } from '../../../src/core/backendCli';
 import { execCm } from '../../../src/core/cmCli';
+import { createBackup } from '../../../src/core/backup';
 import { readPendingMerge, clearPendingMerge } from '../../../src/core/pendingMergeStore';
 
 const mockExecCm = vi.mocked(execCm);
 const mockReadPendingMerge = vi.mocked(readPendingMerge);
 const mockClearPendingMerge = vi.mocked(clearPendingMerge);
+const mockCreateBackup = vi.mocked(createBackup);
+
+/** One merged file plus one ordinary edit. */
+const STATUS = 'CH /Assets/Foo.cs False Merge from 1340\nCH /Assets/MyOwnWork.cs False NO_MERGES';
 
 const RECORD = {
 	version: 1 as const,
@@ -68,20 +77,22 @@ describe('CliBackend.clearUncommittedMerge', () => {
 		expect(result.revertedCount).toBe(0);
 		expect(result.hadRecord).toBe(false);
 		expect(result.hadUntrackedMergeFiles).toBe(false);
-		expect(result.note).toMatch(/already clean/i);
+		expect(result.note).toMatch(/nothing was changed/i);
 		// Must NOT have invoked cm unco.
 		expect(mockExecCm.mock.calls.find((c) => c[0][0] === 'unco')).toBeUndefined();
 	});
 
 	it('returns a preview (no destructive action) without confirm_bulk', async () => {
 		mockReadPendingMerge.mockResolvedValue(RECORD);
-		mockExecCm.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
+		mockExecCm.mockResolvedValue({ stdout: STATUS, stderr: '', exitCode: 0 });
 
 		const result = await backend.clearUncommittedMerge();
 		expect(result.previewOnly).toBe(true);
 		expect(result.cleared).toBe(false);
 		expect(result.revertedCount).toBe(2);
-		expect(result.samplePaths).toContain('/Assets/Foo.cs');
+		// Must list the user's own edit too: unco reverts it as well.
+		expect(result.samplePaths.join()).toContain('MyOwnWork.cs');
+		expect(mockCreateBackup).not.toHaveBeenCalled();
 		expect(result.hadRecord).toBe(true);
 		expect(result.note).toMatch(/confirm_bulk=true/);
 		// Preview path: cm status was called (for fromMerge detection), but
@@ -94,7 +105,7 @@ describe('CliBackend.clearUncommittedMerge', () => {
 		mockReadPendingMerge.mockResolvedValue(RECORD);
 		mockExecCm.mockImplementation(async (argv: string[]) => {
 			if (argv[0] === 'status') {
-				return { stdout: '', stderr: '', exitCode: 0 };
+				return { stdout: STATUS, stderr: '', exitCode: 0 };
 			}
 			if (argv[0] === 'unco') {
 				// cm unco's machine-readable output lists one entry per reverted item.
@@ -126,7 +137,7 @@ describe('CliBackend.clearUncommittedMerge', () => {
 		mockReadPendingMerge.mockResolvedValue(RECORD);
 		mockExecCm.mockImplementation(async (argv: string[]) => {
 			if (argv[0] === 'status') {
-				return { stdout: '', stderr: '', exitCode: 0 };
+				return { stdout: STATUS, stderr: '', exitCode: 0 };
 			}
 			if (argv[0] === 'unco') {
 				return { stdout: '', stderr: 'unco: dependency tree resolution failed', exitCode: 1 };
@@ -164,5 +175,24 @@ describe('CliBackend.clearUncommittedMerge', () => {
 		expect(result.hadUntrackedMergeFiles).toBe(true);
 		expect(result.revertedCount).toBe(1);
 		expect(result.samplePaths[0]).toContain('Untracked');
+	});
+
+	it('leaves ordinary work alone after the merge was committed', async () => {
+		mockReadPendingMerge.mockResolvedValue({ ...RECORD, changesetId: 42 });
+		mockExecCm.mockResolvedValue({ stdout: 'CH /Assets/MyOwnWork.cs False NO_MERGES', stderr: '', exitCode: 0 });
+
+		const result = await backend.clearUncommittedMerge({ confirm_bulk: true });
+		expect(result.cleared).toBe(false);
+		expect(mockExecCm.mock.calls.find((c) => c[0][0] === 'unco')).toBeUndefined();
+	});
+
+	it('backs up every pending file first, and reverts nothing if that fails', async () => {
+		mockReadPendingMerge.mockResolvedValue(RECORD);
+		mockExecCm.mockResolvedValue({ stdout: STATUS, stderr: '', exitCode: 0 });
+		mockCreateBackup.mockRejectedValueOnce(new Error('disk full'));
+
+		await expect(backend.clearUncommittedMerge({ confirm_bulk: true })).rejects.toThrow(/disk full/);
+		expect(mockCreateBackup.mock.calls[0][0].files).toHaveLength(2);
+		expect(mockExecCm.mock.calls.find((c) => c[0][0] === 'unco')).toBeUndefined();
 	});
 });

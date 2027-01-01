@@ -9,11 +9,12 @@ docs/
 # Build config
 esbuild.config.mjs
 tsconfig.json
-vitest.config.ts
+vitest*.mts
 package-lock.json
 
 # Development files
 CLAUDE.md
+.github/
 .gitignore
 .git/
 *.vsix

@@ -1,5 +1,33 @@
 # Changelog
 
+## [Unreleased]
+
+- **Multi-line check-in comments no longer check in unstaged files.** On
+  Windows, cmd.exe cut the command at the first line break and dropped the
+  file list, so cm checked in every checked-out change.
+- `%`, quotes and `&` in comments, and `&`, `^`, `<`, `>` in file names, now
+  reach cm intact.
+- Check-ins with more than about 100 files no longer fail with "The command
+  line is too long".
+- **Shelve & Switch works.** It runs in the workspace, includes files changed
+  without a checkout, and names the shelf to restore.
+- Detected workspace settings are no longer written to `.vscode/settings.json`.
+  After upgrading, delete the `bpscm.serverUrl`, `bpscm.organizationName`,
+  `bpscm.repositoryName` and `bpscm.workspaceGuid` lines that 0.7.4 saved
+  there, because saved values override detected ones.
+- **Private files now show in the Changes list** when `bpscm.showPrivateFiles`
+  is on (the default). Before, Check In All committed them without showing
+  them. With the setting off, Check In All and Stage All leave them out.
+- **Clear Uncommitted Merge no longer wipes normal work** after a merge that
+  was already committed. It now lists every change it will revert and makes a
+  backup first.
+- **Files and folders moved outside Plastic now show as moved** and check in with
+  their history. Before, most were hidden, and some showed as a broken folder name.
+- **Edits made after staging now show**, like in git: the file stays under Staged
+  Changes and also appears under Changes. Each row opens its own diff. Check In
+  Staged asks before it includes the newer edits.
+- **Folders have stage and unstage buttons** in the tree view of the Changes list.
+
 ## [0.7.4] - 2026-07-25
 
 Fixes non-English text showing as `?` throughout the extension — the
