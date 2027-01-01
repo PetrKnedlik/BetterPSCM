@@ -142,7 +142,8 @@ export function registerGeneralCommands(
 			for (const arg of resourceStates) {
 				const items = Array.isArray(arg) ? arg : [arg];
 				for (const item of items) {
-					if (item?.resourceUri) {
+					// Private files have no base revision to go back to.
+					if (item?.resourceUri && !item.contextValue?.startsWith('private')) {
 						paths.push(vscode.workspace.asRelativePath(item.resourceUri, false));
 					}
 				}

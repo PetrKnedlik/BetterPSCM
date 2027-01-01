@@ -99,6 +99,11 @@ describe('PlasticService — staging', () => {
 		expect(service.getStagedPaths().length).toBe(3);
 	});
 
+	it('stageAll(false) asks for status without private files', async () => {
+		await service.stageAll(false);
+		expect(backend.getStatus).toHaveBeenCalledWith(false);
+	});
+
 	it('unstageAll clears all staged', async () => {
 		await service.stageAll();
 		await service.unstageAll();

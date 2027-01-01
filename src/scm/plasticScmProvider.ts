@@ -255,7 +255,11 @@ export class PlasticScmProvider implements vscode.Disposable {
 			}
 
 			const oldCount = this.currentChanges.length;
-			this.currentChanges = result.changes.filter(c => isCommittableChange(c.changeType));
+			// Private files are only in the result when showPrivateFiles is on. Keep
+			// them: Check In All commits them, so the user has to see them.
+			this.currentChanges = result.changes.filter(
+				c => c.changeType === 'private' || isCommittableChange(c.changeType),
+			);
 
 			// Update quick diff provider with latest changes
 			this.quickDiffProvider.updateChanges(this.currentChanges, this.workspaceRoot.fsPath);

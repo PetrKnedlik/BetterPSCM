@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import type { PlasticScmProvider } from '../scm/plasticScmProvider';
 import { COMMANDS } from '../constants';
+import { getConfig } from '../util/config';
 
 /**
  * Register staging commands: stage, unstage, stageAll, unstageAll.
@@ -34,7 +35,7 @@ export function registerStagingCommands(
 	context.subscriptions.push(
 		vscode.commands.registerCommand(COMMANDS.stageAll, async () => {
 			const service = provider.getService();
-			await service.stageAll();
+			await service.stageAll(getConfig().showPrivateFiles);
 		}),
 	);
 

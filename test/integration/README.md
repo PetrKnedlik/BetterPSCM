@@ -64,10 +64,10 @@ You can put both exports in a local `.env` file and source it before running tes
 npm run test:integration
 
 # A single test file
-npx vitest run --config vitest.integration.config.ts test/integration/undoCheckout.test.ts
+npx vitest run --config vitest.integration.config.mts test/integration/undoCheckout.test.ts
 
 # Watch mode while iterating
-npx vitest --config vitest.integration.config.ts
+npx vitest --config vitest.integration.config.mts
 ```
 
 ## What Gets Written Where

@@ -577,9 +577,9 @@ export interface AbortMergeResult {
  *   - `previewOnly` — true when the call was a dry-run (no `confirm_bulk`).
  *     Returned counts + sample paths but did NOT touch the workspace.
  *   - `revertedCount` — number of files cm reported as reverted.
- *   - `samplePaths` — first ~10 paths that would be / were reverted, for the UI.
- *   - `hadRecord` — true if `.plastic/bpscm/last-merge.json` existed and was
- *     cleared as part of this call.
+ *   - `samplePaths` — first ~10 pending paths (merge or not) that would be / were reverted.
+ *   - `hadRecord` — true if `.plastic/bpscm/last-merge.json` holds an
+ *     uncommitted merge (changesetId 0).
  *   - `hadUntrackedMergeFiles` — true if `cm status` reported `fromMerge=true`
  *     paths (the v0.4-orphan / external-merge case).
  *   - `note` — human-readable summary suitable for a toast.

@@ -66,9 +66,9 @@ export class PlasticService {
 		this.store.remove(paths);
 	}
 
-	/** Stage all pending changes. */
-	async stageAll(): Promise<void> {
-		const status = await this.backend.getStatus(true);
+	/** Stage all pending changes. Pass false to leave private (unversioned) files out. */
+	async stageAll(includePrivate = true): Promise<void> {
+		const status = await this.backend.getStatus(includePrivate);
 		this.store.add(status.changes.map(c => c.path));
 	}
 

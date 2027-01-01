@@ -15,6 +15,12 @@
   After upgrading, delete the `bpscm.serverUrl`, `bpscm.organizationName`,
   `bpscm.repositoryName` and `bpscm.workspaceGuid` lines that 0.7.4 saved
   there, because saved values override detected ones.
+- **Private files now show in the Changes list** when `bpscm.showPrivateFiles`
+  is on (the default). Before, Check In All committed them without showing
+  them. With the setting off, Check In All and Stage All leave them out.
+- **Clear Uncommitted Merge no longer wipes normal work** after a merge that
+  was already committed. It now lists every change it will revert and makes a
+  backup first.
 
 ## [0.7.4] - 2026-07-25
 

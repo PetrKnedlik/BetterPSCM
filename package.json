@@ -368,7 +368,7 @@
         },
         {
           "command": "bpscm.revertChange",
-          "when": "scmProvider == bpscm",
+          "when": "scmProvider == bpscm && scmResourceState != private && scmResourceState != private:folder",
           "group": "1_modification"
         },
         {
@@ -632,9 +632,9 @@
     "build": "npm run codegen && node esbuild.config.mjs",
     "build:ext": "node esbuild.config.mjs",
     "watch": "node esbuild.config.mjs --watch",
-    "lint": "eslint src --ext .ts",
+    "lint": "tsc --noEmit -p .",
     "test": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.mts",
     "vscode:prepublish": "npm run build",
     "package": "vsce package"
   },
@@ -642,11 +642,11 @@
     "@modelcontextprotocol/sdk": "^1.27.1",
     "diff": "^9.0.0",
     "openapi-fetch": "^0.13.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "optionalDependencies": {
-    "@esbuild/linux-x64": "^0.27.4",
-    "@esbuild/win32-x64": "^0.27.4",
+    "@esbuild/linux-x64": "^0.28.2",
+    "@esbuild/win32-x64": "^0.28.2",
     "@rolldown/binding-linux-x64-gnu": "1.0.0-rc.9",
     "@rolldown/binding-win32-x64-msvc": "^1.0.0-rc.9",
     "@rollup/rollup-linux-x64-gnu": "^4.59.0",
@@ -655,10 +655,19 @@
   "devDependencies": {
     "@types/node": "^25.4.0",
     "@types/vscode": "^1.95.0",
-    "@vscode/vsce": "^3.2.0",
-    "esbuild": "^0.27.4",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
     "openapi-typescript": "^7.4.0",
     "typescript": "^5.7.0",
     "vitest": "^4.0.18"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "^11.0.33"
+    }
+  },
+  "allowScripts": {
+    "@vscode/vsce-sign": false,
+    "esbuild": false
   }
 }

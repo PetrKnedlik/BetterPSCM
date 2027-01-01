@@ -97,10 +97,10 @@ export function registerPendingMergeCommands(
 				: '';
 			const proceed = await vscode.window.showWarningMessage(
 				`Clear uncommitted merge by running cm unco . -a --dependencies?\n\n` +
-				`This will revert ${preview.revertedCount} file(s) in the workspace and ` +
+				`This will revert ALL ${preview.revertedCount} pending change(s) in the workspace, ` +
+				`including any that are not part of the merge, and ` +
 				`drop ${preview.hadRecord ? '' : 'no '}tracking record.${sampleList}\n\n` +
-				`This cannot be undone — only run when you're sure you want to throw away ` +
-				`the in-flight merge state. Use Abort Merge instead if a merge changeset already committed.`,
+				`The files are backed up first. Use Abort Merge instead if a merge changeset already committed.`,
 				{ modal: true },
 				'Clear Uncommitted Merge',
 			);

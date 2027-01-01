@@ -3,6 +3,8 @@ import { window, commands } from '../../mocks/vscode';
 
 import { registerCheckinCommands } from '../../../src/commands/checkin';
 import { COMMANDS } from '../../../src/constants';
+import * as config from '../../../src/util/config';
+import { getConfig } from '../../../src/util/config';
 
 function createMockProvider(options: {
 	changes?: Array<{ path: string; changeType: string; dataType: string }>;
@@ -60,13 +62,22 @@ describe('checkin commands', () => {
 	it('checkin uses staged files only', async () => {
 		await registeredHandlers[COMMANDS.checkin]();
 
-		expect(provider._mockCheckin).toHaveBeenCalledWith({ comment: 'fix bug', all: false });
+		expect(provider._mockCheckin).toHaveBeenCalledWith({ comment: 'fix bug', all: false, autoAddPrivate: true });
 	});
 
 	it('checkinAll uses all files', async () => {
 		await registeredHandlers[COMMANDS.checkinAll]();
 
-		expect(provider._mockCheckin).toHaveBeenCalledWith({ comment: 'fix bug', all: true });
+		expect(provider._mockCheckin).toHaveBeenCalledWith({ comment: 'fix bug', all: true, autoAddPrivate: true });
+	});
+
+	it('checkinAll leaves private files out when the list hides them', async () => {
+		const real = getConfig();
+		const spy = vi.spyOn(config, 'getConfig').mockReturnValue({ ...real, showPrivateFiles: false });
+		await registeredHandlers[COMMANDS.checkinAll]();
+		spy.mockRestore();
+
+		expect(provider._mockCheckin).toHaveBeenCalledWith({ comment: 'fix bug', all: true, autoAddPrivate: false });
 	});
 
 	it('shows warning when no staged files', async () => {

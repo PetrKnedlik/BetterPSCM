@@ -50,6 +50,7 @@ import { NotSupportedError } from './types';
 import { parseMergePreview, parseMergeExecute, MergeParseError } from './mergeParser';
 import { writePendingMerge, readPendingMerge, clearPendingMerge } from './pendingMergeStore';
 import { buildMergeUnityReimportWarning } from './destructiveOps';
+import { createBackup } from './backup';
 import { findProtectedPathViolations } from '../util/protectedPaths';
 
 const CM_CHANGE_TYPE_MAP: Record<string, StatusChangeType> = {
@@ -1898,8 +1899,12 @@ export class CliBackend implements PlasticBackend {
 	/**
 	 * D2 / F18 — clear an UNCOMMITTED in-flight merge.
 	 *
-	 * Detection: union of the persisted record AND any cm-reported
-	 * `fromMerge=true` paths. Either signal alone is enough.
+	 * Detection: a persisted record with changesetId 0 (not committed) OR any
+	 * cm-reported `fromMerge=true` paths. A record of a committed merge does not
+	 * count: the pending changes are then ordinary work.
+	 *
+	 * The revert covers EVERY pending change, so the preview lists all of them
+	 * and a backup is made first. If the backup fails, nothing is reverted.
 	 *
 	 * Revert mechanism: `cm unco . -a --dependencies --machinereadable`. The
 	 * `--dependencies` flag is what pass-4 / F19 documented as essential —
@@ -1920,26 +1925,12 @@ export class CliBackend implements PlasticBackend {
 
 		// 1) Detect state: record + cm status fromMerge paths.
 		const record = await readPendingMerge(root);
-		const hadRecord = !!record && (record.changesetId === 0 || record.mergedPaths.length > 0);
+		const hadRecord = record?.changesetId === 0;
 
-		let untrackedMergeFiles: string[] = [];
-		try {
-			const status = await this.getStatus(false);
-			untrackedMergeFiles = status.changes
-				.filter((c) => c.fromMerge)
-				.map((c) => c.path);
-		} catch {
-			// Best-effort — if status can't be read, fall back to record-only.
-		}
-		const hadUntrackedMergeFiles = untrackedMergeFiles.length > 0;
-
-		// Aggregate the candidate path set so the preview can show what's
-		// about to be touched without needing the user to spelunk cm status.
-		const candidatePaths = new Set<string>();
-		if (record) for (const p of record.mergedPaths) candidatePaths.add(p);
-		for (const p of untrackedMergeFiles) candidatePaths.add(p);
-		const samplePaths = Array.from(candidatePaths).slice(0, 10);
-		const candidateCount = candidatePaths.size;
+		const { changes } = await this.getStatus(false);
+		const hadUntrackedMergeFiles = changes.some((c) => c.fromMerge);
+		const samplePaths = changes.slice(0, 10).map((c) => c.path);
+		const candidateCount = changes.length;
 
 		// 2) Idempotent no-op when there's nothing to clear.
 		if (!hadRecord && !hadUntrackedMergeFiles) {
@@ -1950,7 +1941,7 @@ export class CliBackend implements PlasticBackend {
 				samplePaths: [],
 				hadRecord: false,
 				hadUntrackedMergeFiles: false,
-				note: 'No pending merge state to clear. Workspace is already clean.',
+				note: 'No uncommitted merge to clear. Nothing was changed.',
 			};
 		}
 
@@ -1963,15 +1954,21 @@ export class CliBackend implements PlasticBackend {
 				samplePaths,
 				hadRecord,
 				hadUntrackedMergeFiles,
-				note: `Would clear ${candidateCount} merge-touched file(s) via 'cm unco . -a --dependencies'. ` +
+				note: `Would revert all ${candidateCount} pending change(s) in the workspace, including any that are not part of the merge. ` +
 					`Re-invoke with confirm_bulk=true to execute.`,
 			};
 		}
 
 		// 4) Execute. The wholesale `cm unco . -a --dependencies` reverts
 		// every CO/CP/DE/MV/AD in the workspace — including any that
-		// AREN'T merge-touched. The caller authorized this via confirm_bulk;
-		// the destructive scope is documented in the schema.
+		// AREN'T merge-touched. A backup failure throws and stops the revert.
+		const backupPath = await createBackup({
+			tool: 'clear_uncommitted_merge',
+			workspace: (await this.getCurrentBranch()) || 'unknown-workspace',
+			workspaceRoot: root,
+			files: changes.filter((c) => c.dataType === 'File'),
+			getBaseContent: (p) => this.getBaseRevisionContent(p),
+		});
 		log(`[clearUncommittedMerge] running cm unco . -a --dependencies (candidate count=${candidateCount})`);
 		const result = await this._execCm(['unco', '.', '-a', '--dependencies', '--machinereadable']);
 
@@ -2001,7 +1998,8 @@ export class CliBackend implements PlasticBackend {
 			hadRecord,
 			hadUntrackedMergeFiles,
 			note: `Cleared uncommitted merge state: ${revertedCount} file(s) reverted via cm unco --dependencies` +
-				(hadRecord ? `; pending-merge record (.plastic/bpscm/last-merge.json) deleted.` : '.'),
+				(hadRecord ? `; pending-merge record (.plastic/bpscm/last-merge.json) deleted.` : '.') +
+				` Backup: ${backupPath}`,
 		};
 	}
 }

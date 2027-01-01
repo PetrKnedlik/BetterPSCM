@@ -87,6 +87,16 @@ describe('PlasticScmProvider', () => {
 			expect(provider.getPendingCount()).toBe(2);
 		});
 
+		it('lists private files, because Check In All commits them', async () => {
+			mockFetchStatus.mockResolvedValue({
+				changes: [{ path: '.env', changeType: 'private', dataType: 'File' }],
+			});
+
+			await provider.refresh();
+
+			expect(provider.getAllChanges()).toHaveLength(1);
+		});
+
 		it('fires onDidChangeStatus after successful poll', async () => {
 			mockFetchStatus.mockResolvedValue({ changes: [] });
 

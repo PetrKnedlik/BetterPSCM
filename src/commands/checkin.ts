@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import type { PlasticScmProvider } from '../scm/plasticScmProvider';
 import { COMMANDS } from '../constants';
+import { getConfig } from '../util/config';
 import { log } from '../util/logger';
 import { showErrorWithOutputAction } from '../util/errorToast';
 
@@ -63,7 +64,12 @@ async function performCheckin(provider: PlasticScmProvider, all: boolean): Promi
 				title: 'Checking in...',
 			},
 			async () => {
-				const result = await service.checkin({ comment, all });
+				const result = await service.checkin({
+					comment,
+					all,
+					// Never add files the Changes list is hiding from the user.
+					autoAddPrivate: getConfig().showPrivateFiles,
+				});
 				vscode.window.showInformationMessage(
 					`Checked in as changeset ${result.changesetId}`,
 				);
