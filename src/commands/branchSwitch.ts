@@ -1,5 +1,8 @@
 import * as vscode from 'vscode';
 import { switchBranch, fetchWorkspaceStatus, checkinFiles, undoCheckout } from '../core/workspace';
+import { getBackend } from '../core/backend';
+import { prepareMoves } from '../core/service';
+import type { NormalizedChange } from '../core/types';
 import { execCmWithContext, killActiveChildren } from '../core/cmCli';
 import type { PlasticContext } from '../core/context';
 import { log, logError } from '../util/logger';
@@ -29,12 +32,13 @@ export function isSwitchInProgress(): boolean {
 	return _switchInProgress;
 }
 
-async function classifyChanges(): Promise<{ realChangePaths: string[]; stalePaths: string[] }> {
+async function classifyChanges(): Promise<{ changes: NormalizedChange[]; realChangePaths: string[]; stalePaths: string[] }> {
+	let changes: NormalizedChange[] = [];
 	const realChangePaths: string[] = [];
 	const stalePaths: string[] = [];
 	try {
-		const status = await fetchWorkspaceStatus(false);
-		for (const c of status.changes) {
+		changes = (await fetchWorkspaceStatus(false)).changes;
+		for (const c of changes) {
 			if (PENDING_CHANGE_TYPES.has(c.changeType)) {
 				realChangePaths.push(c.path);
 			} else {
@@ -44,7 +48,7 @@ async function classifyChanges(): Promise<{ realChangePaths: string[]; stalePath
 	} catch (err) {
 		logError('[classifyChanges] failed to fetch workspace status', err);
 	}
-	return { realChangePaths, stalePaths };
+	return { changes, realChangePaths, stalePaths };
 }
 
 async function cleanupStaleCheckouts(stalePaths: string[]): Promise<void> {
@@ -58,7 +62,7 @@ async function cleanupStaleCheckouts(stalePaths: string[]): Promise<void> {
 }
 
 export async function safeSwitchBranch(targetBranch: string, poller?: PollingController): Promise<SwitchResult> {
-	const { realChangePaths, stalePaths } = await classifyChanges();
+	const { changes, realChangePaths, stalePaths } = await classifyChanges();
 	await cleanupStaleCheckouts(stalePaths);
 
 	if (realChangePaths.length > 0) {
@@ -86,7 +90,10 @@ export async function safeSwitchBranch(targetBranch: string, poller?: PollingCon
 			try {
 				await vscode.window.withProgress(
 					{ location: vscode.ProgressLocation.Notification, title: 'Checking in pending changes...' },
-					async () => { await checkinFiles(realChangePaths, comment); },
+					async () => {
+						await prepareMoves(getBackend(), changes, realChangePaths);
+						await checkinFiles(realChangePaths, comment);
+					},
 				);
 				log(`[safeSwitchBranch] checked in ${realChangePaths.length} changes`);
 			} catch (err) {

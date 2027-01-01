@@ -57,6 +57,33 @@ describe('openChange command', () => {
 		expect(commands.executeCommand).not.toHaveBeenCalled();
 	});
 
+	describe('files with a saved staged version', () => {
+		const uri = Uri.file('/workspace/a.gd');
+		const stagedUri = Uri.from({ scheme: 'plastic', authority: 'ws', path: '/a.gd', query: 'staged:abc' });
+		const change: NormalizedChange = { path: 'a.gd', changeType: 'changed', dataType: 'File' };
+		const diffSides = () => {
+			const call = commands.executeCommand.mock.calls.find(c => c[0] === 'vscode.diff')!;
+			return [call[1].query || call[1].path, call[2].query || call[2].path, call[3]];
+		};
+
+		it('diffs the base with the staged version for a staged row', async () => {
+			await registeredHandlers[COMMANDS.openChange](uri, change, { side: 'staged', stagedUri });
+			expect(diffSides()).toEqual(['serverpath:/a.gd', 'staged:abc', 'a.gd (Base ↔ Staged)']);
+		});
+
+		it('diffs the staged version with the disk for newer edits, also from the context menu', async () => {
+			const state = { resourceUri: uri, command: { arguments: [uri, change, { side: 'edits', stagedUri }] } };
+			await registeredHandlers[COMMANDS.openChange](state);
+			expect(diffSides()).toEqual(['staged:abc', '/workspace/a.gd', 'a.gd (Staged ↔ Working)']);
+		});
+
+		it('says why there is no diff for binary files', async () => {
+			await registeredHandlers[COMMANDS.openChange](uri, change, { side: 'edits' });
+			expect(window.showInformationMessage).toHaveBeenCalledWith(expect.stringContaining('binary or large'));
+			expect(commands.executeCommand).not.toHaveBeenCalled();
+		});
+	});
+
 	it('opens file directly for private files', async () => {
 		const uri = Uri.file('/workspace/untracked.ts');
 		const change: NormalizedChange = {

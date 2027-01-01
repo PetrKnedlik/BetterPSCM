@@ -749,6 +749,14 @@ export class RestBackend implements PlasticBackend {
 		throw new NotSupportedError('removeFromSourceControl', this.name);
 	}
 
+	async registerLocalMove(_source: string, _destination: string): Promise<void> {
+		throw new NotSupportedError('registerLocalMove', this.name);
+	}
+
+	async checkout(_paths: string[]): Promise<void> {
+		throw new NotSupportedError('checkout', this.name);
+	}
+
 	// Phase 7 — get base revision content for backup
 	async getBaseRevisionContent(_path: string): Promise<Buffer | null> {
 		throw new NotSupportedError('getBaseRevisionContent', this.name);

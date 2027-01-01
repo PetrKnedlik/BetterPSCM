@@ -14,6 +14,7 @@ package-lock.json
 
 # Development files
 CLAUDE.md
+.github/
 .gitignore
 .git/
 *.vsix

@@ -3,12 +3,18 @@
  * Shelve & Switch must keep files that were changed without a checkout.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { readFileSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import * as vscode from 'vscode';
 import { createIntegrationFixture, ensureFixturesRoot, IntegrationFixture } from './fixture';
 import { setBackend } from '../../src/core/backend';
+import { PlasticService } from '../../src/core/service';
+import { InMemoryStagingStore } from '../../src/core/stagingStore';
 import { safeSwitchBranch } from '../../src/commands/branchSwitch';
+import { PlasticScmProvider } from '../../src/scm/plasticScmProvider';
+import { createMockMemento } from '../mocks/vscode';
+
+vi.mock('../../src/api/client', () => ({ getWorkspaceGuid: () => 'test' }));
 
 describe('cm arguments (integration)', () => {
 	let fx: IntegrationFixture;
@@ -45,6 +51,98 @@ describe('cm arguments (integration)', () => {
 		expect(readFileSync(join(fx.workspaceRoot, path), 'utf8'), applied.stdout + applied.stderr).toBe('two\n');
 		const base = await fx.backend.getFileContent(`serverpath:/${path}`);
 		expect(base && Buffer.from(base).toString('utf8')).toBe('one\n');
+	});
+
+	it('notices an edit after staging, and cm checks in the file as it is on disk', async () => {
+		// Long enough for cm to see a renamed and edited file as moved.
+		const body = 'line\n'.repeat(50);
+		const path = fx.writeScratch('a.txt', body);
+		await fx.backend.addToSourceControl([path]);
+		await fx.backend.checkin([path], 'add a.txt');
+		setBackend(fx.backend);
+		const provider = new PlasticScmProvider(vscode.Uri.file(fx.workspaceRoot), createMockMemento(), fx.context);
+		try {
+			fx.writeScratch('a.txt', body + 'two\n');
+			await provider.refresh();
+			await provider.stage([path]);
+			expect(await provider.findEditedAfterStaging()).toEqual([]);
+
+			fx.writeScratch('a.txt', body + 'three\n');
+			expect(await provider.findEditedAfterStaging()).toEqual([path]);
+
+			renameSync(join(fx.scratchDirAbs, 'a.txt'), join(fx.scratchDirAbs, 'b.txt'));
+			expect(await provider.findEditedAfterStaging()).toEqual([`${fx.scratchDir}/b.txt`]);
+
+			await provider.getService().checkin({ comment: 'edit' });
+			const saved = await fx.backend.getFileContent(`serverpath:/${fx.scratchDir}/b.txt`);
+			expect(Buffer.from(saved!).toString('utf8')).toBe(body + 'three\n');
+			expect(provider.getService().getStagedPaths()).toEqual([]);
+		} finally {
+			provider.dispose();
+		}
+	});
+
+	describe('files moved outside Plastic', () => {
+		const service = () => new PlasticService(fx.backend, new InMemoryStagingStore(), fx.workspaceRoot, fx.context);
+		const pending = async () => (await fx.backend.getStatus(true)).changes.filter(c => c.path.startsWith(fx.scratchDir));
+		const abs = (name: string) => join(fx.scratchDirAbs, name);
+
+		it('checks in only the staged move, into a new folder, with its history', async () => {
+			const from = await commit('a.txt');
+			const other = await commit('other.txt');
+			mkdirSync(abs('new'));
+			renameSync(abs('a.txt'), abs('new/a.txt'));
+			renameSync(abs('other.txt'), abs('new/other.txt'));
+			fx.writeScratch('new/private.txt', 'p\n');
+			expect(await pending()).toContainEqual(expect.objectContaining({
+				path: `${fx.scratchDir}/new/a.txt`, sourcePath: from, changeType: 'moved',
+			}));
+
+			const svc = service();
+			await svc.stage([`${fx.scratchDir}/new`, `${fx.scratchDir}/new/a.txt`]);
+			const result = await svc.checkin({ comment: 'move' });
+
+			expect(result.autoExcluded).toEqual([]);
+			expect((await pending()).map(c => [c.path, c.sourcePath])).toEqual(expect.arrayContaining([
+				[`${fx.scratchDir}/new/other.txt`, other],
+				[`${fx.scratchDir}/new/private.txt`, undefined],
+			]));
+			expect(await pending()).toHaveLength(2);
+			expect((await fx.backend.getFileHistory(`${fx.scratchDir}/new/a.txt`)).length).toBeGreaterThan(1);
+			await fx.backend.undoCheckout([`${fx.scratchDir}/new/other.txt`]);
+		});
+
+		it('keeps files moved out of a deleted folder when both are checked in', async () => {
+			mkdirSync(abs('sub'));
+			fx.writeScratch('sub/a.txt', 'one\n');
+			await fx.rawCm(['add', '-R', `${fx.scratchDir}/sub`]);
+			await fx.backend.checkin([`${fx.scratchDir}/sub/a.txt`], 'add');
+			renameSync(abs('sub/a.txt'), abs('a.txt'));
+			rmdirSync(abs('sub'));
+
+			const svc = service();
+			await svc.stage((await pending()).map(c => c.path));
+			await svc.checkin({ comment: 'move out' });
+
+			expect(await pending()).toEqual([]);
+			expect((await fx.backend.getFileHistory(`${fx.scratchDir}/a.txt`)).length).toBeGreaterThan(1);
+		});
+
+		it('Check In All includes a renamed folder', async () => {
+			mkdirSync(abs('sub'));
+			for (const n of ['a', 'b', 'c']) fx.writeScratch(`sub/${n}.txt`, `file ${n}\n1\n2\n3\n4\n5\n`);
+			await fx.rawCm(['add', '-R', `${fx.scratchDir}/sub`]);
+			await fx.backend.checkin(['a', 'b', 'c'].map(n => `${fx.scratchDir}/sub/${n}.txt`), 'add');
+			renameSync(abs('sub'), abs('renamed'));
+			fx.writeScratch('renamed/a.txt', 'file a\n1\n2\n3\n4\n5\nmore\n');
+			expect(await pending()).toContainEqual(expect.objectContaining({
+				path: `${fx.scratchDir}/renamed`, sourcePath: `${fx.scratchDir}/sub`, dataType: 'Directory',
+			}));
+
+			await service().checkin({ comment: 'rename', all: true });
+
+			expect(await pending()).toEqual([]);
+		});
 	});
 
 	it.each([

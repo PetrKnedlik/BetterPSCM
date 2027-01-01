@@ -27,6 +27,28 @@ export function registerCheckinCommands(
 	);
 }
 
+const STAGE_AND_CHECKIN = 'Stage new edits and check in';
+const EDITED_PREVIEW_LIMIT = 10;
+
+/** cm checks in files as they are on disk, so ask when that is not what was staged. */
+async function confirmNewerEdits(provider: PlasticScmProvider): Promise<boolean> {
+	const edited = await provider.findEditedAfterStaging();
+	if (edited.length === 0) return true;
+
+	const more = edited.length > EDITED_PREVIEW_LIMIT ? `\n… and ${edited.length - EDITED_PREVIEW_LIMIT} more` : '';
+	const answer = await vscode.window.showWarningMessage(
+		`${edited.length} staged file(s) changed after you staged them.`,
+		{
+			modal: true,
+			detail: `Plastic can only check in what is on disk now:\n${edited.slice(0, EDITED_PREVIEW_LIMIT).join('\n')}${more}`,
+		},
+		STAGE_AND_CHECKIN,
+	);
+	if (answer !== STAGE_AND_CHECKIN) return false;
+	await provider.stage(edited);
+	return true;
+}
+
 async function performCheckin(provider: PlasticScmProvider, all: boolean): Promise<void> {
 	const service = provider.getService();
 
@@ -56,6 +78,8 @@ async function performCheckin(provider: PlasticScmProvider, all: boolean): Promi
 		vscode.window.showWarningMessage('Check-in cancelled: no comment provided.');
 		return;
 	}
+
+	if (!all && !await confirmNewerEdits(provider)) return;
 
 	try {
 		await vscode.window.withProgress(

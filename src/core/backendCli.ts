@@ -61,6 +61,7 @@ const CM_CHANGE_TYPE_MAP: Record<string, StatusChangeType> = {
 	DE: 'deleted',
 	LD: 'locallyDeleted',
 	MV: 'moved',
+	LM: 'moved', // moved on disk, not registered with cm yet
 	RP: 'replaced',
 	CP: 'copied',
 	IG: 'ignored',
@@ -1265,6 +1266,21 @@ export class CliBackend implements PlasticBackend {
 		return paths;
 	}
 
+	async registerLocalMove(source: string, destination: string): Promise<void> {
+		const result = await this._execCm(['move', source, destination]);
+		if (result.exitCode !== 0) {
+			throw new Error(`cm move failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`);
+		}
+		log(`Registered move: "${source}" → "${destination}"`);
+	}
+
+	async checkout(paths: string[]): Promise<void> {
+		const result = await this._execCm(['checkout', ...paths]);
+		if (result.exitCode !== 0) {
+			throw new Error(`cm checkout failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`);
+		}
+	}
+
 	// Phase 7 — get base revision content for backup.
 	//
 	// 0.5.2 (F17 follow-up): routes through the same byte-accurate
@@ -2213,39 +2229,21 @@ function parseBranchLine(line: string): BranchInfo | undefined {
 }
 
 function parseStatusLine(line: string, scopedRoot?: string): NormalizedChange | undefined {
-	const typeCode = line.substring(0, 2).trim();
-	// F20 (D3, 0.7.0): cm status emits `LM <percent>% <src> <dst>` info
-	// lines alongside the legitimate move/replace entry — a similarity
-	// marker, NOT a file entry. Pre-fix the canonical-suffix regex
-	// captured `LM 100% c:\old c:\new` straight into the path field
-	// with a bogus `type: 'replaced'`. The real move appears on its own
-	// MV line with sourcePath set; skip the LM marker outright.
-	if (typeCode === 'LM') return undefined;
-	const changeType = CM_CHANGE_TYPE_MAP[typeCode];
-	if (!changeType) return undefined;
-
-	let rest = line.substring(3);
-	if (/^LM \d+%\s/.test(rest)) {
-		// Second-code position emitted an LM marker even though the first
-		// code was a real status (e.g. cm versions that compound RP + LM).
-		// Skip — the legitimate entry is on another line.
-		return undefined;
-	}
-
-	// cm status can emit compound type codes (e.g. "AD LD <path>" for added
-	// then locally deleted, or "MV CO <oldPath> <newPath>" for moved + edited).
-	// If the remainder starts with another known type code, consume it.
-	// For non-move first codes the second code is more specific — use it.
-	// For "MV X" the move semantics matter more downstream (dual-path parsing,
-	// sourcePath capture, stale-detection bypass), so keep effectiveType='moved'.
-	let effectiveType = changeType;
-	const secondCode = rest.substring(0, 2).trim();
-	if (secondCode.length === 2 && CM_CHANGE_TYPE_MAP[secondCode] && rest.charAt(2) === ' ') {
-		if (changeType !== 'moved') {
-			effectiveType = CM_CHANGE_TYPE_MAP[secondCode];
-		}
+	// cm joins compound type codes with "+" ("CO+RP+LM") or a space ("AD LD").
+	const codes: string[] = [];
+	let rest = line;
+	for (let m = /^([A-Z]{2})[+ ]/.exec(rest); m && CM_CHANGE_TYPE_MAP[m[1]]; m = /^([A-Z]{2})[+ ]/.exec(rest)) {
+		codes.push(m[1]);
 		rest = rest.substring(3);
 	}
+	if (codes.length === 0) return undefined;
+
+	// The last code is the most specific, except that a move always wins:
+	// its line carries two paths and sourcePath matters downstream.
+	const types = codes.map(c => CM_CHANGE_TYPE_MAP[c]);
+	const effectiveType = types.includes('moved') ? 'moved' : types[types.length - 1];
+	// Moves carry a similarity before the paths; the decimal mark follows the locale.
+	if (effectiveType === 'moved') rest = rest.replace(/^[\d.,]+% /, '');
 
 	// F3 fix: cm --machinereadable status appends a multi-token merge-state
 	// suffix that the prior parser mis-split into the path. Two shapes
@@ -2309,8 +2307,8 @@ function parseStatusLine(line: string, scopedRoot?: string): NormalizedChange | 
 	filePath = stripWorkspaceRoot(filePath, scopedRoot);
 
 	// Only log compound type codes and unparseable edge cases — skip routine lines
-	if (effectiveType !== changeType) {
-		log(`[parseStatusLine] compound code="${typeCode}+${secondCode}" path="${filePath}"`);
+	if (codes.length > 1) {
+		log(`[parseStatusLine] compound code="${codes.join('+')}" path="${filePath}"`);
 	}
 	if (sourcePath) {
 		log(`[parseStatusLine] moved: "${sourcePath}" → "${filePath}"`);
@@ -2321,6 +2319,7 @@ function parseStatusLine(line: string, scopedRoot?: string): NormalizedChange | 
 		changeType: effectiveType,
 		dataType: isDirStr === 'True' ? 'Directory' : 'File',
 		sourcePath,
+		...(codes.includes('LM') ? { locallyMoved: true } : {}),
 		...(fromMerge !== undefined ? { fromMerge } : {}),
 		...(mergeContext ? { mergeContext } : {}),
 	};

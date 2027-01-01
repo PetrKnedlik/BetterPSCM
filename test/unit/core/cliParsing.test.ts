@@ -475,45 +475,24 @@ describe('CLI output parsing edge cases', () => {
 		});
 	});
 
-	// F20 (D3, 0.7.0): cm status emits `LM <percent>% <src> <dst>` similarity
-	// markers alongside the legitimate RP/MV move entry. Pre-fix, the parser
-	// happily captured `LM 100% c:\old c:\new` into the `path` field with a
-	// bogus `type: 'replaced'`. Skip the marker outright; the real move
-	// appears on its own line.
-	describe('F20 — LM similarity marker leak', () => {
-		it('skips a standalone LM line', async () => {
-			mockExecCm.mockResolvedValue({
-				stdout: [
-					'LM 100% c:\\ws\\old.cs c:\\ws\\new.cs True False NO_MERGES',
-					'CH /src/legit.cs False NO_MERGES',
-				].join('\n'),
-				stderr: '', exitCode: 0,
+	describe('status parsing — moves', () => {
+		const move = 'c:\\ws\\my old\\a.gd c:\\ws\\new\\a.gd False NO_MERGES';
+		it.each([
+			['moved on disk', `LM 100% ${move}`, true],
+			['moved on disk and edited, comma decimals', `LM 83,33% ${move}`, true],
+			['checked out, replaced and moved on disk', `CO+RP+LM 100% ${move}`, true],
+			['registered move', `MV 100% ${move}`, undefined],
+			['checked out and moved', `CO+MV 99.5% ${move}`, undefined],
+		])('shows both paths of a file that is %s', async (_name, line, locallyMoved) => {
+			mockGetRoot.mockReturnValue('C:\\ws');
+			mockExecCm.mockResolvedValue({ stdout: line, stderr: '', exitCode: 0 });
+
+			const { changes } = await backend.getStatus(true);
+			expect(changes).toHaveLength(1);
+			expect(changes[0]).toMatchObject({
+				path: 'new/a.gd', sourcePath: 'my old/a.gd', changeType: 'moved', dataType: 'File',
 			});
-
-			const result = await backend.getStatus(true);
-			expect(result.changes).toHaveLength(1);
-			expect(result.changes[0].path).toBe('/src/legit.cs');
-			expect(result.changes.some((c) => c.path.includes('LM 100%'))).toBe(false);
-		});
-
-		it('skips an RP-prefixed LM line (compound similarity marker)', async () => {
-			// Some cm versions emit the similarity marker as a compound
-			// `RP LM 100% <src> <dst>` instead of a bare LM line. The parser
-			// must still skip — the canonical RP entry is on another line.
-			mockExecCm.mockResolvedValue({
-				stdout: [
-					'RP LM 100% c:\\ws\\old.cs c:\\ws\\new.cs True False NO_MERGES',
-					'MV c:\\ws\\old.cs c:\\ws\\new.cs True False NO_MERGES',
-				].join('\n'),
-				stderr: '', exitCode: 0,
-			});
-
-			const result = await backend.getStatus(true);
-			// Bare LM line is skipped; the MV entry survives.
-			expect(result.changes.some((c) => c.path.includes('LM 100%'))).toBe(false);
-			// The MV entry might still parse as a moved row (depends on
-			// workspace-root resolution which the test doesn't set up).
-			// What matters is the LM leak is gone.
+			expect(changes[0].locallyMoved).toBe(locallyMoved);
 		});
 	});
 });

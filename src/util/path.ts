@@ -3,6 +3,12 @@ export function normalizePath(p: string): string {
 	return p.replace(/\\/g, '/');
 }
 
+/** Key for comparing paths. Windows ignores upper and lower case. */
+export function pathKey(p: string): string {
+	const normalized = normalizePath(p);
+	return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+
 /**
  * Translate WSL-style `/mnt/<drive>/...` paths into their Windows equivalent
  * (`<drive>:/...`). Leaves non-WSL paths untouched.

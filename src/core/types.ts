@@ -41,6 +41,8 @@ export interface NormalizedChange {
 	changeType: StatusChangeType;
 	dataType: 'Directory' | 'File';
 	sourcePath?: string;
+	/** Moved on disk only; cm refuses to check it in until the move is registered. */
+	locallyMoved?: boolean;
 	revisionGuid?: string;
 	oldRevisionId?: number;
 	mergeOrigin?: 'mergedAutoResolved' | 'mergedClean';

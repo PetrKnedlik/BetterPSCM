@@ -345,6 +345,18 @@
           "group": "inline"
         }
       ],
+      "scm/resourceFolder/context": [
+        {
+          "command": "bpscm.stage",
+          "when": "scmProvider == bpscm && scmResourceGroup == changes",
+          "group": "inline"
+        },
+        {
+          "command": "bpscm.unstage",
+          "when": "scmProvider == bpscm && scmResourceGroup == staged",
+          "group": "inline"
+        }
+      ],
       "scm/resourceState/context": [
         {
           "command": "bpscm.stage",
@@ -368,7 +380,7 @@
         },
         {
           "command": "bpscm.revertChange",
-          "when": "scmProvider == bpscm && scmResourceState != private && scmResourceState != private:folder",
+          "when": "scmProvider == bpscm && scmResourceState != private && scmResourceState != private:folder && scmResourceState != editedAfterStaging",
           "group": "1_modification"
         },
         {

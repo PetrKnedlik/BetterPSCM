@@ -209,7 +209,7 @@ async function setupProvider(context: vscode.ExtensionContext): Promise<void> {
 	// Create the SCM provider — receives the context so command handlers can
 	// pass it down into context-aware helpers like detectStaleChanges().
 	const provider = disposables.add(
-		new PlasticScmProvider(wsFolder.uri, context.workspaceState, plasticCtx),
+		new PlasticScmProvider(wsFolder.uri, context.workspaceState, plasticCtx, context.storageUri?.fsPath),
 	);
 
 	// Register all commands

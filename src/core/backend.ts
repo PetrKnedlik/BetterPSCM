@@ -151,6 +151,10 @@ export interface PlasticBackend {
 	addToSourceControl(paths: string[]): Promise<string[]>;
 	/** Mark controlled files for deletion (cm remove). Required for locally-deleted files before checkin. */
 	removeFromSourceControl(paths: string[]): Promise<string[]>;
+	/** Tell cm about a move already made on disk (cm move). Required for locally-moved files before checkin. */
+	registerLocalMove(source: string, destination: string): Promise<void>;
+	/** Check out controlled files, keeping their local edits. */
+	checkout(paths: string[]): Promise<void>;
 	/** Fetch the base (server) revision content of a file for backup purposes. */
 	getBaseRevisionContent(path: string): Promise<Buffer | null>;
 

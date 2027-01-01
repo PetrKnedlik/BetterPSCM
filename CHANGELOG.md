@@ -21,6 +21,12 @@
 - **Clear Uncommitted Merge no longer wipes normal work** after a merge that
   was already committed. It now lists every change it will revert and makes a
   backup first.
+- **Files and folders moved outside Plastic now show as moved** and check in with
+  their history. Before, most were hidden, and some showed as a broken folder name.
+- **Edits made after staging now show**, like in git: the file stays under Staged
+  Changes and also appears under Changes. Each row opens its own diff. Check In
+  Staged asks before it includes the newer edits.
+- **Folders have stage and unstage buttons** in the tree view of the Changes list.
 
 ## [0.7.4] - 2026-07-25
 
