@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { getWorkspaceRootUri, toWorkspacePath } from '../util/workspaceRoot';
 import { getFileHistory, getBlame } from '../core/workspace';
 import { COMMANDS } from '../constants';
 import { logError } from '../util/logger';
@@ -18,10 +19,10 @@ export function registerHistoryCommands(context: vscode.ExtensionContext): void 
 					return;
 				}
 
-				const wsFolder = vscode.workspace.workspaceFolders?.[0];
-				if (!wsFolder) return;
+				const workspaceRoot = getWorkspaceRootUri();
+				if (!workspaceRoot) return;
 
-				const relativePath = vscode.workspace.asRelativePath(fileUri, false);
+				const relativePath = toWorkspacePath(fileUri);
 				const entries = await getFileHistory(relativePath);
 
 				if (entries.length === 0) {
@@ -69,7 +70,7 @@ export function registerHistoryCommands(context: vscode.ExtensionContext): void 
 					return;
 				}
 
-				const relativePath = vscode.workspace.asRelativePath(fileUri, false);
+				const relativePath = toWorkspacePath(fileUri);
 
 				await vscode.window.withProgress({
 					location: vscode.ProgressLocation.Notification,
@@ -181,10 +182,10 @@ async function showHistoryFollowUp(
 		case 'graph': {
 			// Open the underlying file first so the graph's follow-active-editor
 			// auto-filter targets the right path. Then focus the graph view.
-			const wsFolder = vscode.workspace.workspaceFolders?.[0];
-			if (wsFolder) {
+			const workspaceRoot = getWorkspaceRootUri();
+			if (workspaceRoot) {
 				try {
-					const fileUri = vscode.Uri.joinPath(wsFolder.uri, relativePath);
+					const fileUri = vscode.Uri.joinPath(workspaceRoot, relativePath);
 					await vscode.window.showTextDocument(fileUri, { preview: false });
 				} catch {
 					// Path may not exist on disk (deleted file). Focus the graph anyway.

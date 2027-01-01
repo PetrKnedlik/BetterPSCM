@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **Opening a subfolder of a Plastic workspace works**, for example the Godot
+  project inside the repository. All changes of the workspace are shown.
+- **Godot support.** Scripts, scenes, resources and other Godot text formats are
+  never treated as binary. `.uid` and `.import` files are staged and added
+  together with their file, like Unity `.meta` files. Reverting scenes,
+  resources, `.uid` or `.import` files shows the critical-file warning.
 - **Multi-line check-in comments no longer check in unstaged files.** On
   Windows, cmd.exe cut the command at the first line break and dropped the
   file list, so cm checked in every checked-out change.

@@ -4,6 +4,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import type { NormalizedChange, StatusChangeType } from '../core/types';
 import { pathKey } from '../util/path';
+import { isGodotTextFile } from '../core/safety';
 import { logError } from '../util/logger';
 
 interface Memento {
@@ -14,6 +15,8 @@ interface Memento {
 const MEMENTO_KEY = 'bpscm.stagedSnapshots';
 /** Bigger files are only hashed, like binary ones. */
 const MAX_TEXT_BYTES = 5 * 1024 * 1024;
+/** VS Code does not open bigger documents for extensions. */
+const MAX_GODOT_TEXT_BYTES = 50 * 1024 * 1024;
 const BINARY_SNIFF_BYTES = 8000;
 /** Stands in for the content hash of a folder. */
 const FOLDER = 'folder';
@@ -164,10 +167,13 @@ export class StagedSnapshots {
 		try {
 			const { hash, content } = await this.readDisk(p, true);
 			let text = false;
-			if (content && this.storageDir && !content.subarray(0, BINARY_SNIFF_BYTES).includes(0)) {
+			const isText = isGodotTextFile(p) || !content?.subarray(0, BINARY_SNIFF_BYTES).includes(0);
+			if (content && this.storageDir && isText) {
 				await fs.mkdir(this.storageDir, { recursive: true });
 				await fs.writeFile(path.join(this.storageDir, hash!), content);
 				text = true;
+			} else if (isGodotTextFile(p)) {
+				logError(`No staged version saved for ${p} (storage: ${this.storageDir ?? 'none'}, on disk: ${hash !== null})`);
 			}
 			this.snapshots.set(pathKey(p), { path: p, hash, text });
 		} catch (err) {
@@ -189,7 +195,7 @@ export class StagedSnapshots {
 			if (!force && known?.stamp === stamp) return { hash: known.hash };
 			if (st.isDirectory()) {
 				hash = FOLDER;
-			} else if (st.size <= MAX_TEXT_BYTES) {
+			} else if (st.size <= (isGodotTextFile(p) ? MAX_GODOT_TEXT_BYTES : MAX_TEXT_BYTES)) {
 				content = await fs.readFile(abs);
 				hash = createHash('sha256').update(content).digest('hex');
 			} else {

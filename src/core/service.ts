@@ -2,7 +2,7 @@ import type { PlasticBackend } from './backend';
 import type { PlasticContext } from './context';
 import type { StagingStore } from './stagingStore';
 import type { StatusResult, CheckinResult, NormalizedChange } from './types';
-import { expandMetaCompanions, isCommittableChange } from './safety';
+import { companionsOf, expandMetaCompanions, isCommittableChange } from './safety';
 import { isFileStale, STALE_DETECTION_BATCH_SIZE } from './staleDetection';
 import { normalizePath, pathKey } from '../util/path';
 import { log } from '../util/logger';
@@ -56,7 +56,7 @@ export async function prepareMoves(
 
 /** Options for staging and add-to-source-control operations. */
 export interface StageOptions {
-	/** Automatically include companion .meta files (Unity convention). */
+	/** Automatically include companion files (.meta, .uid, .import) (Unity convention). */
 	autoMeta?: boolean;
 }
 
@@ -82,7 +82,7 @@ export class PlasticService {
 
 	// ── Staging ─────────────────────────────────────────────────────
 
-	/** Stage files for the next checkin. With autoMeta, companion .meta files are included. */
+	/** Stage files for the next checkin. With autoMeta, companion files (.meta, .uid, .import) are included. */
 	async stage(paths: string[], options?: StageOptions): Promise<void> {
 		let toStage = paths;
 		if (options?.autoMeta) {
@@ -199,8 +199,7 @@ export class PlasticService {
 		});
 		if (privatePaths.length > 0) {
 			const metaToAdd: string[] = [];
-			for (const filePath of privatePaths) {
-				const metaPath = filePath + '.meta';
+			for (const metaPath of privatePaths.flatMap(companionsOf)) {
 				const normalizedMeta = normalizePath(metaPath);
 				const metaChange = changeMap.get(metaPath) || changeMap.get(normalizedMeta);
 				if (metaChange === 'private' && !paths.includes(metaPath) && !paths.includes(normalizedMeta)) {
@@ -374,7 +373,7 @@ export class PlasticService {
 
 	// ── Add to source control ───────────────────────────────────────
 
-	/** Add private files to source control, expanding directories and companion .meta files. */
+	/** Add private files to source control, expanding directories and companion files (.meta, .uid, .import). */
 	async addToSourceControl(
 		paths: string[],
 		options?: StageOptions,
@@ -415,8 +414,7 @@ export class PlasticService {
 		// Meta expansion
 		if (options?.autoMeta !== false) {
 			const metaToAdd: string[] = [];
-			for (const filePath of toAdd) {
-				const metaPath = filePath + '.meta';
+			for (const metaPath of [...toAdd].flatMap(companionsOf)) {
 				const normalizedMeta = normalizePath(metaPath);
 				const metaExists = privateFiles.find(f =>
 					f === metaPath || normalizePath(f) === normalizedMeta,

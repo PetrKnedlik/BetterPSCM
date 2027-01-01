@@ -78,9 +78,15 @@ describe('openChange command', () => {
 		});
 
 		it('says why there is no diff for binary files', async () => {
-			await registeredHandlers[COMMANDS.openChange](uri, change, { side: 'edits' });
+			await registeredHandlers[COMMANDS.openChange](Uri.file('/workspace/a.png'), { ...change, path: 'a.png' }, { side: 'edits' });
 			expect(window.showInformationMessage).toHaveBeenCalledWith(expect.stringContaining('binary or large'));
 			expect(commands.executeCommand).not.toHaveBeenCalled();
+		});
+
+		it('falls back to the base diff when a Godot text file has no staged version', async () => {
+			await registeredHandlers[COMMANDS.openChange](uri, change, { side: 'edits' });
+			expect(window.showInformationMessage).not.toHaveBeenCalledWith(expect.stringContaining('binary'));
+			expect(diffSides()).toEqual(['serverpath:/a.gd', '/workspace/a.gd', 'a.gd (Base ↔ Working)']);
 		});
 	});
 

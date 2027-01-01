@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { getWorkspaceRootUri } from '../util/workspaceRoot';
 import { getBackend } from '../core/backend';
 import { log, logError } from '../util/logger';
 import type { CodeReviewInfo, ResolvedComment } from '../core/types';
@@ -69,8 +70,8 @@ export async function exportReviewAudit(
 	review: CodeReviewInfo,
 	comments: ResolvedComment[],
 ): Promise<void> {
-	const wsFolder = vscode.workspace.workspaceFolders?.[0];
-	if (!wsFolder) {
+	const workspaceRoot = getWorkspaceRootUri();
+	if (!workspaceRoot) {
 		vscode.window.showErrorMessage('No workspace folder open');
 		return;
 	}
@@ -118,7 +119,7 @@ export async function exportReviewAudit(
 
 	const markdown = generateAuditMarkdown(review, comments, fileContents);
 	const fileName = `review-audit-${review.id}.md`;
-	const fileUri = vscode.Uri.joinPath(wsFolder.uri, fileName);
+	const fileUri = vscode.Uri.joinPath(workspaceRoot, fileName);
 
 	await vscode.workspace.fs.writeFile(fileUri, Buffer.from(markdown, 'utf-8'));
 

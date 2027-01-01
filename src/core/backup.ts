@@ -1,7 +1,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
-import { UNITY_CRITICAL_EXTENSIONS } from './safety';
+import { isEngineCritical } from './safety';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -36,7 +36,6 @@ export interface CreateBackupOptions {
 
 // ── Constants ──────────────────────────────────────────────────────────
 
-const UNITY_CRITICAL_SET = new Set(UNITY_CRITICAL_EXTENSIONS);
 
 /** Characters that would let a path component escape its parent directory or
  *  cause filesystem errors on Windows. Applied as a first pass. */
@@ -84,10 +83,6 @@ function formatTimestamp(date: Date): string {
     const mi = String(date.getMinutes()).padStart(2, '0');
     const s = String(date.getSeconds()).padStart(2, '0');
     return `${y}${mo}${d}-${h}${mi}${s}`;
-}
-
-function isUnityCritical(filePath: string): boolean {
-    return UNITY_CRITICAL_SET.has(path.extname(filePath).toLowerCase());
 }
 
 function extractGuid(content: Buffer): string | null {
@@ -164,7 +159,7 @@ export async function createBackup(options: CreateBackupOptions): Promise<string
             backupFile,
             baseFile,
             sizeBytes: content.length,
-            isUnityCritical: isUnityCritical(file.path),
+            isUnityCritical: isEngineCritical(file.path),
             guid,
         });
     }

@@ -284,6 +284,14 @@ export function hasPlasticWorkspace(workspaceRoot: string): boolean {
 	return fs.existsSync(path.join(workspaceRoot, '.plastic', 'plastic.workspace'));
 }
 
+/** Nearest folder with a Plastic workspace, going up from `startPath`. */
+export function findPlasticRoot(startPath: string): string | undefined {
+	for (let dir = startPath; ; dir = path.dirname(dir)) {
+		if (hasPlasticWorkspace(dir)) return dir;
+		if (path.dirname(dir) === dir) return undefined;
+	}
+}
+
 interface SelectorInfo {
 	orgName: string;
 	repoName: string;

@@ -33,6 +33,7 @@ import { ReviewDecorationProvider } from './providers/reviewDecorationProvider';
 import { HistoryGraphViewProvider } from './views/historyGraphPanel';
 import { COMMANDS } from './constants';
 import { detectWorkspace, detectCachedToken, hasPlasticWorkspace } from './util/plasticDetector';
+import { getWorkspaceRootUri } from './util/workspaceRoot';
 import { detectCm, isCmAvailable } from './core/cmCli';
 import { getBackend, setBackend } from './core/backend';
 import { CliBackend } from './core/backendCli';
@@ -52,9 +53,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	registerAuthCommands(context);
 
 	// Initialize detection-first config from .plastic folder
-	const wsFolder = vscode.workspace.workspaceFolders?.[0];
-	if (wsFolder) {
-		initDetectedConfig(wsFolder.uri.fsPath);
+	const workspaceRoot = getWorkspaceRootUri();
+	if (workspaceRoot) {
+		initDetectedConfig(workspaceRoot.fsPath);
+	}
+
+	// The extension starts in every window, because VS Code cannot look for
+	// .plastic in parent folders. Stay out of folders that are not in Plastic.
+	if (!(workspaceRoot && hasPlasticWorkspace(workspaceRoot.fsPath)) && !getConfig().workspaceGuid) {
+		log('Not a Plastic SCM workspace.');
+		return;
 	}
 
 	detectOrgNameHints();
@@ -63,7 +71,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	// runs `cm version` which doesn't need a workspace root, so we don't
 	// pre-set one here — the per-workspace PlasticContext built later in
 	// setupProvider() carries the root for actual cm operations.
-	if (wsFolder) {
+	if (workspaceRoot) {
 		await detectCm();
 	}
 
@@ -103,10 +111,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
  * control while the workspace GUID is personal.
  */
 function detectOrgNameHints(): void {
-	const wsFolder = vscode.workspace.workspaceFolders?.[0];
-	if (!wsFolder) return;
+	const workspaceRoot = getWorkspaceRootUri();
+	if (!workspaceRoot) return;
 
-	const wsRoot = wsFolder.uri.fsPath;
+	const wsRoot = workspaceRoot.fsPath;
 	if (!hasPlasticWorkspace(wsRoot)) {
 		log('No .plastic workspace detected in opened folder');
 		return;
@@ -137,8 +145,8 @@ function detectOrgNameHints(): void {
 }
 
 async function setupProvider(context: vscode.ExtensionContext): Promise<void> {
-	const wsFolder = vscode.workspace.workspaceFolders?.[0];
-	if (!wsFolder) {
+	const workspaceRoot = getWorkspaceRootUri();
+	if (!workspaceRoot) {
 		log('No workspace folder open');
 		return;
 	}
@@ -183,7 +191,7 @@ async function setupProvider(context: vscode.ExtensionContext): Promise<void> {
 		const cmPath = await detectCm();
 		if (cmPath) {
 			plasticCtx = createPlasticContext({
-				workspaceRoot: wsFolder.uri.fsPath,
+				workspaceRoot: workspaceRoot.fsPath,
 				cmPath,
 			});
 		}
@@ -209,7 +217,7 @@ async function setupProvider(context: vscode.ExtensionContext): Promise<void> {
 	// Create the SCM provider — receives the context so command handlers can
 	// pass it down into context-aware helpers like detectStaleChanges().
 	const provider = disposables.add(
-		new PlasticScmProvider(wsFolder.uri, context.workspaceState, plasticCtx, context.storageUri?.fsPath),
+		new PlasticScmProvider(workspaceRoot, context.workspaceState, plasticCtx, context.storageUri?.fsPath),
 	);
 
 	// Register all commands
@@ -326,10 +334,10 @@ async function setupProvider(context: vscode.ExtensionContext): Promise<void> {
 	}
 
 	// Register MCP server definition so VS Code agents can discover it automatically
-	registerMcpServerDefinition(context, wsFolder.uri.fsPath);
+	registerMcpServerDefinition(context, workspaceRoot.fsPath);
 
 	// Start MCP server if enabled (for standalone stdio consumers)
-	const mcpManager = disposables.add(new McpServerManager(context.extensionUri, wsFolder.uri.fsPath));
+	const mcpManager = disposables.add(new McpServerManager(context.extensionUri, workspaceRoot.fsPath));
 	// Refresh extension state when MCP server performs mutations (checkin, stage, undo, etc.)
 	mcpManager.onStateChanged(() => provider.refresh());
 	if (getConfig().mcpEnabled) {

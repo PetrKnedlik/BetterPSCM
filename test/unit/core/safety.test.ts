@@ -5,6 +5,8 @@ import {
 	UNITY_CRITICAL_EXTENSIONS,
 	isCommittableChange,
 	expandMetaCompanions,
+	isEngineCritical,
+	isGodotTextFile,
 } from '../../../src/core/safety';
 
 describe('safety constants', () => {
@@ -46,6 +48,22 @@ describe('isCommittableChange', () => {
 
 	it('returns false for undefined', () => {
 		expect(isCommittableChange(undefined)).toBe(false);
+	});
+});
+
+describe('Godot files', () => {
+	it('pairs a file with its .uid and .import files, both ways', () => {
+		const candidates = new Set(['a.gd', 'a.gd.uid', 'b.png', 'b.png.import']);
+		expect(expandMetaCompanions(['a.gd', 'b.png'], candidates).sort()).toEqual([...candidates].sort());
+		expect(expandMetaCompanions(['a.gd.uid', 'b.png.import'], candidates).sort()).toEqual([...candidates].sort());
+	});
+
+	it('knows which formats are text and which are critical', () => {
+		expect(isGodotTextFile('x/a.gd')).toBe(true);
+		expect(isGodotTextFile('project.godot')).toBe(true);
+		expect(isGodotTextFile('a.scn')).toBe(false);
+		expect(isEngineCritical('a.tscn')).toBe(true);
+		expect(isEngineCritical('a.gd')).toBe(false);
 	});
 });
 

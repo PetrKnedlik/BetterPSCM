@@ -42,7 +42,7 @@
     "SCM Providers"
   ],
   "activationEvents": [
-    "workspaceContains:.plastic/plastic.workspace"
+    "onStartupFinished"
   ],
   "main": "./dist/extension.js",
   "contributes": {

@@ -3,7 +3,8 @@ import * as fs from 'fs';
 
 vi.mock('fs');
 
-import { detectWorkspace, hasPlasticWorkspace, detectCachedToken } from '../../../src/util/plasticDetector';
+import { join, resolve } from 'path';
+import { detectWorkspace, findPlasticRoot, hasPlasticWorkspace, detectCachedToken } from '../../../src/util/plasticDetector';
 
 const mockFs = vi.mocked(fs);
 
@@ -16,6 +17,23 @@ describe('hasPlasticWorkspace', () => {
 	it('returns false when missing', () => {
 		mockFs.existsSync.mockReturnValue(false);
 		expect(hasPlasticWorkspace('/project')).toBe(false);
+	});
+});
+
+describe('findPlasticRoot', () => {
+	const root = resolve('/repo');
+
+	beforeEach(() => {
+		mockFs.existsSync.mockImplementation(p => p === join(root, '.plastic', 'plastic.workspace'));
+	});
+
+	it('finds the workspace from its root and from a subfolder', () => {
+		expect(findPlasticRoot(root)).toBe(root);
+		expect(findPlasticRoot(join(root, 'game', 'scripts'))).toBe(root);
+	});
+
+	it('returns undefined outside of a workspace', () => {
+		expect(findPlasticRoot(resolve('/other/folder'))).toBeUndefined();
 	});
 });
 

@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { getWorkspaceRootUri, toWorkspacePath } from '../util/workspaceRoot';
 import type { PlasticScmProvider } from '../scm/plasticScmProvider';
 import type { NormalizedChange } from '../core/types';
 import { COMMANDS } from '../constants';
@@ -7,7 +8,7 @@ import { getWorkspaceGuid } from '../api/client';
 import { log, logError } from '../util/logger';
 import { showErrorWithOutputAction } from '../util/errorToast';
 import { PLASTIC_URI_SCHEME } from '../constants';
-import { DIFF_CHANGE_TYPES, BULK_OPERATION_THRESHOLD } from '../core/safety';
+import { DIFF_CHANGE_TYPES, BULK_OPERATION_THRESHOLD, isGodotTextFile } from '../core/safety';
 import { executeDestructiveRevert, classifyDestructiveFiles, AuditLogger } from '../core/destructiveOps';
 import { openDiffEditor } from '../util/diffView';
 import { buildBaseRevisionUri } from '../scm/quickDiffProvider';
@@ -103,8 +104,7 @@ export function registerGeneralCommands(
 
 				try {
 					if (change && stagedView) {
-						await openStagedView(uri, change, stagedView);
-						return;
+						if (await openStagedView(uri, change, stagedView)) return;
 					}
 
 					if (!change || !DIFF_CHANGE_TYPES.has(change.changeType)) {
@@ -142,8 +142,8 @@ export function registerGeneralCommands(
 			// Resolve workspace-relative paths from the selection. VS Code's SCM
 			// API passes resource states either as individual args (single-click)
 			// or as an array (multi-select via Ctrl/Shift+click).
-			const wsFolder = vscode.workspace.workspaceFolders?.[0];
-			if (!wsFolder) {
+			const workspaceRoot = getWorkspaceRootUri();
+			if (!workspaceRoot) {
 				vscode.window.showWarningMessage('BetterPSCM: No workspace folder open.');
 				return;
 			}
@@ -154,7 +154,7 @@ export function registerGeneralCommands(
 					// Private files have no base revision to go back to. Reverting edits made
 					// after staging would throw away the staged version too.
 					if (item?.resourceUri && !item.contextValue?.startsWith('private') && item.contextValue !== EDITED_AFTER_STAGING) {
-						paths.push(vscode.workspace.asRelativePath(item.resourceUri, false));
+						paths.push(toWorkspacePath(item.resourceUri));
 					}
 				}
 			}
@@ -171,7 +171,7 @@ export function registerGeneralCommands(
 				? `\n\n⚠ Bulk operation (> ${BULK_OPERATION_THRESHOLD} files).`
 				: '';
 			const criticalWarning = classification.criticalFiles.length > 0
-				? `\n\n⚠ ${classification.criticalFiles.length} Unity-critical file(s) will be reverted: ` +
+				? `\n\n⚠ ${classification.criticalFiles.length} engine-critical file(s) will be reverted: ` +
 					classification.criticalFiles.slice(0, REVERT_CRITICAL_PREVIEW_LIMIT).join(', ') +
 					(classification.criticalFiles.length > REVERT_CRITICAL_PREVIEW_LIMIT ? `, …` : '')
 				: '';
@@ -205,7 +205,7 @@ export function registerGeneralCommands(
 						tool: 'revert',
 						files: paths,
 						backend: getBackend(),
-						workspaceRoot: wsFolder.uri.fsPath,
+						workspaceRoot: workspaceRoot.fsPath,
 						workspaceName,
 						changeTypeByPath,
 						audit: extensionAuditLogger,
@@ -233,10 +233,19 @@ export function registerGeneralCommands(
 	);
 }
 
-/** Open a staged row (base and staged version) or its newer edits (staged version and disk). */
-async function openStagedView(uri: vscode.Uri, change: NormalizedChange, view: StagedView): Promise<void> {
+/**
+ * Open a staged row (base and staged version) or its newer edits (staged version and disk).
+ * Returns false when a text file has no saved staged version, so the caller opens the file on disk.
+ */
+async function openStagedView(uri: vscode.Uri, change: NormalizedChange, view: StagedView): Promise<boolean> {
 	const fileName = change.path.split('/').pop() ?? change.path;
 	if (!view.stagedUri) {
+		if (isGodotTextFile(change.path)) {
+			vscode.window.showInformationMessage(
+				`${fileName} changed after you staged it, but its staged version was not saved. Showing the current file. Stage it again to fix this.`,
+			);
+			return false;
+		}
 		vscode.window.showInformationMessage(
 			`${fileName} changed after you staged it. It is a binary or large file, so there is no text diff.`,
 		);
@@ -247,6 +256,7 @@ async function openStagedView(uri: vscode.Uri, change: NormalizedChange, view: S
 	} else {
 		await vscode.commands.executeCommand('vscode.open', view.stagedUri);
 	}
+	return true;
 }
 
 /**
@@ -274,9 +284,9 @@ function resolveFileUri(args: unknown[]): vscode.Uri | undefined {
 		// plastic: URI — resolve to workspace file
 		const parsed = parsePlasticUri(uri);
 		if (!parsed) return undefined;
-		const wsFolder = vscode.workspace.workspaceFolders?.[0];
-		if (!wsFolder) return undefined;
-		return vscode.Uri.joinPath(wsFolder.uri, parsed.filePath);
+		const workspaceRoot = getWorkspaceRootUri();
+		if (!workspaceRoot) return undefined;
+		return vscode.Uri.joinPath(workspaceRoot, parsed.filePath);
 	}
 
 	// No usable args — try diff editor tab, then active editor

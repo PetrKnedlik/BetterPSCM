@@ -20,7 +20,7 @@
 
 import { extname } from 'path';
 import type { PlasticBackend } from './backend';
-import { BULK_OPERATION_THRESHOLD, UNITY_CRITICAL_EXTENSIONS } from './safety';
+import { BULK_OPERATION_THRESHOLD, UNITY_CRITICAL_EXTENSIONS, isEngineCritical } from './safety';
 import { createBackup } from './backup';
 
 /** File extensions that trigger a Unity asset reimport when reverted. */
@@ -28,8 +28,6 @@ const UNITY_REIMPORT_EXTENSIONS = new Set<string>([
 	'.cs', '.shader', '.compute', '.mat', '.asset',
 	...UNITY_CRITICAL_EXTENSIONS,
 ]);
-
-const UNITY_CRITICAL_SET = new Set<string>(UNITY_CRITICAL_EXTENSIONS);
 
 /**
  * Build a Unity-reimport warning string for a list of paths a merge touched.
@@ -77,7 +75,7 @@ export const noopAuditLogger: AuditLogger = {
 export interface DestructiveClassification {
 	/** Total number of files in the request. */
 	totalFiles: number;
-	/** Files whose extension is in UNITY_CRITICAL_EXTENSIONS (.meta, .unity, .prefab, .asset, .asmdef, .asmref). */
+	/** Files whose loss can break Unity or Godot references (see isEngineCritical). */
 	criticalFiles: string[];
 	/** Files whose revert will cause a Unity asset reimport (.cs, .shader, .compute, .mat, .asset, + critical). */
 	reimportFiles: string[];
@@ -101,7 +99,7 @@ export function classifyDestructiveFiles(
 
 	for (const file of files) {
 		const ext = extname(file).toLowerCase();
-		if (UNITY_CRITICAL_SET.has(ext)) {
+		if (isEngineCritical(file)) {
 			criticalFiles.push(file);
 		}
 		if (UNITY_REIMPORT_EXTENSIONS.has(ext)) {

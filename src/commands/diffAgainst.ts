@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { getWorkspaceRootUri, toWorkspacePath } from '../util/workspaceRoot';
 import { COMMANDS, PLASTIC_URI_SCHEME } from '../constants';
 import { getBackend } from '../core/backend';
 import { getWorkspaceGuid } from '../api/client';
@@ -94,10 +95,10 @@ async function showDiffAgainstHandler(
 		against = 'base';
 	}
 
-	const wsFolder = vscode.workspace.workspaceFolders?.[0];
-	if (!wsFolder) return;
+	const workspaceRoot = getWorkspaceRootUri();
+	if (!workspaceRoot) return;
 
-	const workspaceUri = vscode.Uri.joinPath(wsFolder.uri, path);
+	const workspaceUri = vscode.Uri.joinPath(workspaceRoot, path);
 	const wsGuid = getWorkspaceGuid();
 
 	let leftUri: vscode.Uri;
@@ -139,16 +140,16 @@ async function showDiffAgainstHandler(
  *
  * Returns a workspace-relative path, or undefined when nothing usable was
  * passed. The pending-merge record stores workspace-relative paths, so
- * everything funnels through asRelativePath().
+ * everything funnels through toWorkspacePath().
  */
 function resolveDiffPath(arg: unknown): string | undefined {
 	if (!arg) {
 		// Fall back to the active editor — supports palette invocation while
-		// you have the file open. asRelativePath returns the path as-is when
+		// you have the file open. toWorkspacePath returns the full path when
 		// the editor URI isn't inside the workspace.
 		const active = vscode.window.activeTextEditor?.document.uri;
 		if (active && active.scheme === 'file') {
-			return vscode.workspace.asRelativePath(active, false);
+			return toWorkspacePath(active);
 		}
 		return undefined;
 	}
@@ -160,7 +161,7 @@ function resolveDiffPath(arg: unknown): string | undefined {
 	// SourceControlResourceState — has .resourceUri.
 	if (typeof arg === 'object' && arg && 'resourceUri' in arg) {
 		const uri = (arg as vscode.SourceControlResourceState).resourceUri;
-		return vscode.workspace.asRelativePath(uri, false);
+		return toWorkspacePath(uri);
 	}
 
 	// vscode.Uri — may be a workspace file or a plastic: URI from a diff editor.
@@ -170,7 +171,7 @@ function resolveDiffPath(arg: unknown): string | undefined {
 			const parsed = parsePlasticUri(uri);
 			return parsed?.filePath;
 		}
-		return vscode.workspace.asRelativePath(uri, false);
+		return toWorkspacePath(uri);
 	}
 
 	return undefined;

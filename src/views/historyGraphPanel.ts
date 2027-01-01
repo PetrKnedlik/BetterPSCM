@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { getWorkspaceRootUri } from '../util/workspaceRoot';
 import { listChangesets, listMerges, getCurrentBranch, getChangesetDiff, findChangesetsTouchingPath } from '../core/workspace';
 import type { MergeLink } from '../core/types';
 import { log, logError } from '../util/logger';
@@ -111,8 +112,7 @@ export class HistoryGraphViewProvider implements vscode.WebviewViewProvider, vsc
 			vscode.window.onDidChangeActiveTextEditor(editor => {
 				if (!this.followActiveEditor) return;
 				if (!editor || editor.document.uri.scheme !== 'file') return;
-				const wsFolder = vscode.workspace.workspaceFolders?.[0];
-				if (!wsFolder) return;
+				if (!vscode.workspace.workspaceFolders?.[0]) return;
 				// Use the basename as the display label, but pass the actual
 				// file path so `cm history` can resolve it directly (the cm
 				// query language does not support substring matching on
@@ -395,8 +395,8 @@ export class HistoryGraphViewProvider implements vscode.WebviewViewProvider, vsc
 	 * Uses cm cat with serverpath:/path#cs:N format to fetch revision content.
 	 */
 	private async openFileDiff(changesetId: number, parentId: number, path: string): Promise<void> {
-		const wsFolder = vscode.workspace.workspaceFolders?.[0];
-		if (!wsFolder) return;
+		const workspaceRoot = getWorkspaceRootUri();
+		if (!workspaceRoot) return;
 
 		log(`[HistoryGraph] openFileDiff: path=${path}, cs=${changesetId}, parent=${parentId}`);
 
@@ -424,7 +424,7 @@ export class HistoryGraphViewProvider implements vscode.WebviewViewProvider, vsc
 			logError('Failed to open diff', err);
 			// Fallback: open the workspace file
 			try {
-				const fileUri = vscode.Uri.joinPath(wsFolder.uri, path);
+				const fileUri = vscode.Uri.joinPath(workspaceRoot, path);
 				await vscode.commands.executeCommand('vscode.open', fileUri);
 			} catch {
 				// Silently fail — file may not exist in workspace

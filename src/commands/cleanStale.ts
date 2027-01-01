@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { getWorkspaceRootUri } from '../util/workspaceRoot';
 import { COMMANDS } from '../constants';
 import { BULK_OPERATION_THRESHOLD } from '../core/safety';
 import { detectStaleChanges } from '../core/staleDetection';
@@ -60,8 +61,8 @@ export function registerCleanStaleCommand(
 ): void {
 	context.subscriptions.push(
 		vscode.commands.registerCommand(COMMANDS.cleanStale, async () => {
-			const wsFolder = vscode.workspace.workspaceFolders?.[0];
-			if (!wsFolder) {
+			const workspaceRoot = getWorkspaceRootUri();
+			if (!workspaceRoot) {
 				vscode.window.showWarningMessage('BetterPSCM: No workspace folder open.');
 				return;
 			}
@@ -83,7 +84,7 @@ export function registerCleanStaleCommand(
 						title: 'Scanning for stale changes...',
 						cancellable: false,
 					},
-					async () => detectStaleChanges(changes, wsFolder.uri.fsPath, providerCtx),
+					async () => detectStaleChanges(changes, workspaceRoot.fsPath, providerCtx),
 				);
 
 				const staleCount = result.stalePaths.length;
@@ -113,7 +114,7 @@ export function registerCleanStaleCommand(
 					? `\n\n⚠ Bulk operation (> ${BULK_OPERATION_THRESHOLD} files).`
 					: '';
 				const criticalWarning = classification.criticalFiles.length > 0
-					? `\n\n⚠ ${classification.criticalFiles.length} Unity-critical file(s) will be reverted: ` +
+					? `\n\n⚠ ${classification.criticalFiles.length} engine-critical file(s) will be reverted: ` +
 					  classification.criticalFiles.slice(0, CRITICAL_PREVIEW_LIMIT).join(', ') +
 					  (classification.criticalFiles.length > CRITICAL_PREVIEW_LIMIT ? `, …` : '')
 					: '';
@@ -158,7 +159,7 @@ export function registerCleanStaleCommand(
 						tool: 'clean_stale',
 						files: result.stalePaths,
 						backend: getBackend(),
-						workspaceRoot: wsFolder.uri.fsPath,
+						workspaceRoot: workspaceRoot.fsPath,
 						workspaceName,
 						changeTypeByPath,
 						audit: extensionAuditLogger,

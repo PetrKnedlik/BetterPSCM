@@ -9,7 +9,7 @@ Feature-complete Plastic SCM integration for VS Code — staging, diffs, branche
 - **Two resource groups** — "Staged Changes" and "Changes" with inline actions
 - **Quick diff** — Click any changed file to see inline diffs with gutter decorations
 - **Revert changes** — Discard individual file modifications
-- **Clean Stale Changes** — One-click cleanup of files cm reports as changed but whose working copy is byte-identical to the base revision (the Unity reimport "stale CH" pattern). Confirms before reverting, backs up everything to `~/.plastic-scm-backups/`, and warns if Unity-critical files (`.meta`, `.unity`, `.prefab`, `.asset`, `.asmdef`) are about to be touched.
+- **Clean Stale Changes** — One-click cleanup of files cm reports as changed but whose working copy is byte-identical to the base revision (the Unity reimport "stale CH" pattern). Confirms before reverting, backs up everything to `~/.plastic-scm-backups/`, and warns if Unity-critical files (`.meta`, `.unity`, `.prefab`, `.asset`, `.asmdef`) or Godot-critical files (`.tscn`, `.tres`, `.import`, `.uid`) are about to be touched.
 
 ### Branch Management
 - **Branch explorer** — View all branches in the SCM sidebar
@@ -38,7 +38,7 @@ Feature-complete Plastic SCM integration for VS Code — staging, diffs, branche
 - **Release locks** — Manage and release file locks
 
 ### Workspace
-- **Auto-detection** — Reads `.plastic/` folder to auto-configure server, org, repo, and branch
+- **Auto-detection** — Reads `.plastic/` folder to auto-configure server, org, repo, and branch. Also works when you open a subfolder of the workspace
 - **Workspace update** — Pull latest changes with conflict handling
 - **SSO auto-login** — Picks up Unity SSO tokens from the Plastic desktop client
 

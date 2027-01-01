@@ -27,7 +27,7 @@ import { executeDestructiveRevert, AuditLogger } from '../core/destructiveOps';
 import { createPlasticContext, PlasticContext } from '../core/context';
 import { resolveConfig } from '../util/configResolver';
 import { initDetectedConfig } from '../util/config';
-import { detectWorkspace, detectCachedToken } from '../util/plasticDetector';
+import { detectWorkspace, detectCachedToken, findPlasticRoot } from '../util/plasticDetector';
 import { getClient, setOrgNameHints, setResolvedOrgName } from '../api/client';
 import { createHybridBackend } from '../core/backendHybrid';
 import { RestBackend } from '../core/backendRest';
@@ -53,7 +53,7 @@ function parseArgs(): { workspace: string } {
 			i++;
 		}
 	}
-	return { workspace };
+	return { workspace: findPlasticRoot(workspace) ?? workspace };
 }
 
 // ── Server setup ─────────────────────────────────────────────────────
@@ -1121,10 +1121,10 @@ server.registerTool(
 
 This is the missing step when new files are created: they start as PR, must be added (→ AD), then checked in.
 
-Supports exact file paths and directory prefixes (e.g. "Assets/Scripts/AbilityChain" adds all private files under that directory). Also supports auto_add_meta=true to automatically include companion .meta files.`,
+Supports exact file paths and directory prefixes (e.g. "Assets/Scripts/AbilityChain" adds all private files under that directory). Also supports auto_add_meta=true to automatically include companion files (Unity .meta, Godot .uid and .import).`,
 		inputSchema: z.object({
 			paths: z.array(z.string()).describe('File paths or directory prefixes to add. Directory prefixes match all private files under that path.'),
-			auto_add_meta: z.boolean().optional().describe('Automatically include .meta companion files for any matched file. Essential for Unity projects. (default: true)'),
+			auto_add_meta: z.boolean().optional().describe('Automatically include companion files for any matched file: Unity .meta, Godot .uid and .import. (default: true)'),
 		}),
 	},
 	async ({ paths, auto_add_meta }) => {
@@ -1290,7 +1290,7 @@ To simply un-stage files without discarding changes, use bpscm_unstage.`,
 			};
 			if (criticalFiles.length > 0) {
 				result.criticalFilesReverted = criticalFiles;
-				result.unityWarning = `${criticalFiles.length} Unity-critical file(s) (.meta/.unity/.prefab/.asset/.asmdef) were reverted. Verify scene/prefab references after reopening Unity.`;
+				result.unityWarning = `${criticalFiles.length} engine-critical file(s) (Unity .meta/.unity/.prefab/.asset/.asmdef, Godot .tscn/.tres/.import/.uid) were reverted. Verify scene and resource references after reopening the editor.`;
 			}
 			if (privatePaths.length > 0) {
 				result.skippedPrivate = privatePaths;
@@ -1566,7 +1566,7 @@ ACTIONS:
 				}
 				return jsonResult({
 					...manifest,
-					message: `Backup contains ${manifest.totalFiles} file(s), ${manifest.unityCriticalFiles} Unity-critical. Use action="restore" to recover.`,
+					message: `Backup contains ${manifest.totalFiles} file(s), ${manifest.unityCriticalFiles} engine-critical. Use action="restore" to recover.`,
 				});
 			}
 
